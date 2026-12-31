@@ -106,19 +106,37 @@ struct EffectControlsView: View {
 
                     // Time Remapping / Speed
                     sectionHeader(title: "Time Remapping", icon: "gauge.with.dots.needle.67percent", expanded: $speedExpanded) {
-                        store.updateSelectedClip { $0.speed = 1.0 }
+                        store.setSelectedClipSpeed(1.0, commit: true)
                     }
 
                     if speedExpanded {
-                        controlSliderRow(
-                            label: "Speed",
-                            value: Binding(
-                                get: { clip.speed },
-                                set: { v in store.updateSelectedClip({ $0.speed = v }, rebuildNow: false) }
-                            ),
-                            range: 0.25...4.0,
-                            formatted: String(format: "%.0f%%", clip.speed * 100)
-                        )
+                        HStack(spacing: 6) {
+                            Image(systemName: "stopwatch")
+                                .font(.system(size: 9))
+                                .foregroundColor(PremiereTheme.textMuted)
+                            Text("Speed")
+                                .font(PremiereTheme.microFont)
+                                .foregroundColor(PremiereTheme.textSecondary)
+                                .frame(width: 56, alignment: .leading)
+
+                            Slider(
+                                value: Binding(
+                                    get: { clip.speed },
+                                    set: { v in store.setSelectedClipSpeed(v, commit: false) }
+                                ),
+                                in: 0.25...4.0
+                            ) { editing in
+                                if !editing {
+                                    store.setSelectedClipSpeed(clip.speed, commit: true)
+                                }
+                            }
+                            .tint(PremiereTheme.premiereBlue)
+
+                            Text(String(format: "%.0f%%", clip.speed * 100))
+                                .font(PremiereTheme.monoNumeric)
+                                .foregroundColor(PremiereTheme.timecodeCyan)
+                                .frame(width: 48, alignment: .trailing)
+                        }
                         .padding(.horizontal, 10)
                     }
 

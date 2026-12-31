@@ -51,8 +51,14 @@ final class MediaManager {
         createDirectoriesIfNeeded()
         let ext = sourceURL.pathExtension.isEmpty ? "mov" : sourceURL.pathExtension.lowercased()
         let rawName = preferredName ?? sourceURL.deletingPathExtension().lastPathComponent
-        let cleanName = rawName.isEmpty ? "Clip" : rawName
-        let uniqueFilename = "\(UUID().uuidString.prefix(8))_\(cleanName).\(ext)"
+        let displayName = rawName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Clip" : rawName
+
+        // ASCII-safe filename on disk while keeping original display name in UI
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        let safeFileBase = String(displayName.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" }.prefix(28))
+            .trimmingCharacters(in: CharacterSet(charactersIn: "_"))
+        let finalBase = safeFileBase.isEmpty ? "Clip" : safeFileBase
+        let uniqueFilename = "\(UUID().uuidString.prefix(8))_\(finalBase).\(ext)"
         let destURL = mediaDirectory.appendingPathComponent(uniqueFilename)
 
         let needsAccess = sourceURL.startAccessingSecurityScopedResource()
@@ -65,9 +71,19 @@ final class MediaManager {
         if fileManager.fileExists(atPath: destURL.path) {
             try fileManager.removeItem(at: destURL)
         }
-        try fileManager.copyItem(at: sourceURL, to: destURL)
 
-        return try await inspectAsset(at: destURL, relativePath: uniqueFilename, displayName: cleanName)
+        // Fast move if source is already in our temp directory; otherwise copy cleanly
+        if sourceURL.path.hasPrefix(fileManager.temporaryDirectory.path) {
+            do {
+                try fileManager.moveItem(at: sourceURL, to: destURL)
+            } catch {
+                try fileManager.copyItem(at: sourceURL, to: destURL)
+            }
+        } else {
+            try fileManager.copyItem(at: sourceURL, to: destURL)
+        }
+
+        return try await inspectAsset(at: destURL, relativePath: uniqueFilename, displayName: displayName)
     }
 
     func inspectAsset(at url: URL, relativePath: String, displayName: String) async throws -> MediaAssetItem {

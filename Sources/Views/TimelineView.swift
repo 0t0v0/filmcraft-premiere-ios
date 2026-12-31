@@ -1,15 +1,20 @@
 import SwiftUI
 
 /// Authentic Adobe Premiere Pro Multi-Track Sequence Timeline:
-/// V3/V2/V1 Video Tracks + A1/A2/A3 Audio Tracks, Target/Lock/Eye/Mute/Solo/Mic headers,
-/// SMPTE Timecode Ruler, Blue Pentagon Playhead, Draggable/Trimmable/Razor-Splittable Clips,
-/// Thumbnail Previews & Audio Waveforms.
+/// - Jitter-free clip dragging (horizontally across time + vertically across tracks V1-V3 / A1-A3)
+/// - Wide 24pt touch targets for Left/Right Trim Handles using named coordinate space
+/// - 1-tap "+ Media" button directly in Timeline header
+/// - 1-tap Split, Trim Start (Q), Trim End (W), FX, Color, Duplicate, Ripple Delete
 struct TimelineView: View {
     @EnvironmentObject var store: EditorStore
+    @Binding var showInspector: Bool
 
-    private let headerWidth: CGFloat = 104
+    @State private var showPhotosPicker = false
+    @State private var showFilesPicker = false
+
+    private let headerWidth: CGFloat = 96
     private let rulerHeight: CGFloat = 24
-    private let trackHeight: CGFloat = 34
+    private let trackHeight: CGFloat = 38
 
     var body: some View {
         PremierePanelContainer(
@@ -19,89 +24,161 @@ struct TimelineView: View {
             timelineHeaderBar
         } content: {
             GeometryReader { geo in
-                let totalTimelineSeconds = max(store.project.sequence.duration + 12.0, 25.0)
+                let totalTimelineSeconds = store.project.sequence.displayDuration
                 let contentWidth = max(geo.size.width - headerWidth, CGFloat(totalTimelineSeconds * store.pixelsPerSecond))
 
-                VStack(spacing: 0) {
-                    // Main Scrollable Vertical Track Area + Horizontally Scrollable Lanes
-                    ScrollView(.vertical, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 0) {
-                            // Fixed Left Track Headers Column
-                            VStack(spacing: 0) {
-                                // Top-left corner under ruler showing cyan SMPTE timecode
-                                ZStack {
-                                    PremiereTheme.headerBackground
-                                    Text(TimecodeFormatter.format(seconds: store.currentTime, fps: store.project.sequence.fps))
-                                        .font(PremiereTheme.timecodeSmallFont)
-                                        .foregroundColor(PremiereTheme.timecodeCyan)
-                                }
-                                .frame(width: headerWidth, height: rulerHeight)
-                                .overlay(
-                                    Rectangle().fill(PremiereTheme.divider).frame(height: 1),
-                                    alignment: .bottom
-                                )
-
-                                // Video Track Headers (V3 -> V2 -> V1)
-                                ForEach(store.project.sequence.videoTracksDescending) { track in
-                                    videoTrackHeader(track)
-                                }
-
-                                // Classic Premiere Center Video/Audio Split Bar
-                                Rectangle()
-                                    .fill(PremiereTheme.chromeBackground)
-                                    .frame(width: headerWidth, height: 4)
-
-                                // Audio Track Headers (A1 -> A2 -> A3)
-                                ForEach(store.project.sequence.audioTracksAscending) { track in
-                                    audioTrackHeader(track)
-                                }
+                ScrollView(.vertical, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 0) {
+                        // Fixed Left Track Headers Column
+                        VStack(spacing: 0) {
+                            ZStack {
+                                PremiereTheme.headerBackground
+                                Text(TimecodeFormatter.format(seconds: store.currentTime, fps: store.project.sequence.fps))
+                                    .font(PremiereTheme.timecodeSmallFont)
+                                    .foregroundColor(PremiereTheme.timecodeCyan)
                             }
-                            .frame(width: headerWidth)
+                            .frame(width: headerWidth, height: rulerHeight)
                             .overlay(
-                                Rectangle().fill(PremiereTheme.divider).frame(width: 1),
-                                alignment: .trailing
+                                Rectangle().fill(PremiereTheme.divider).frame(height: 1),
+                                alignment: .bottom
                             )
 
-                            // Horizontally Scrollable Ruler + Track Lanes + Playhead
-                            ScrollView(.horizontal, showsIndicators: true) {
-                                ZStack(alignment: .topLeading) {
-                                    VStack(spacing: 0) {
-                                        // Timecode Ruler
-                                        timelineRuler(width: contentWidth, totalSeconds: totalTimelineSeconds)
+                            ForEach(store.project.sequence.videoTracksDescending) { track in
+                                videoTrackHeader(track)
+                            }
 
-                                        // Video Track Lanes
-                                        ForEach(store.project.sequence.videoTracksDescending) { track in
-                                            trackLane(track: track, width: contentWidth)
-                                        }
+                            Rectangle()
+                                .fill(PremiereTheme.chromeBackground)
+                                .frame(width: headerWidth, height: 4)
 
-                                        // Center Divider
-                                        Rectangle()
-                                            .fill(PremiereTheme.chromeBackground)
-                                            .frame(width: contentWidth, height: 4)
+                            ForEach(store.project.sequence.audioTracksAscending) { track in
+                                audioTrackHeader(track)
+                            }
+                        }
+                        .frame(width: headerWidth)
+                        .overlay(
+                            Rectangle().fill(PremiereTheme.divider).frame(width: 1),
+                            alignment: .trailing
+                        )
 
-                                        // Audio Track Lanes
-                                        ForEach(store.project.sequence.audioTracksAscending) { track in
-                                            trackLane(track: track, width: contentWidth)
-                                        }
+                        // Horizontally Scrollable Ruler + Track Lanes + Playhead
+                        ScrollView(.horizontal, showsIndicators: true) {
+                            ZStack(alignment: .topLeading) {
+                                VStack(spacing: 0) {
+                                    timelineRuler(width: contentWidth, totalSeconds: totalTimelineSeconds)
+
+                                    ForEach(store.project.sequence.videoTracksDescending) { track in
+                                        trackLane(track: track, width: contentWidth)
                                     }
 
-                                    // Premiere Pro Blue Pentagon Playhead + Vertical Line
-                                    playheadOverlay(totalHeight: rulerHeight + CGFloat(store.project.sequence.tracks.count) * trackHeight + 4)
+                                    Rectangle()
+                                        .fill(PremiereTheme.chromeBackground)
+                                        .frame(width: contentWidth, height: 4)
+
+                                    ForEach(store.project.sequence.audioTracksAscending) { track in
+                                        trackLane(track: track, width: contentWidth)
+                                    }
                                 }
-                                .frame(width: contentWidth, alignment: .topLeading)
+
+                                // Empty-timeline helpful tap-to-add hint
+                                if store.project.sequence.clips.isEmpty {
+                                    Button {
+                                        showPhotosPicker = true
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            Image(systemName: "plus.circle.fill")
+                                                .foregroundColor(PremiereTheme.premiereBlueLight)
+                                            Text("Tap to add Video / Photo to Timeline")
+                                                .font(.system(size: 10.5, weight: .semibold))
+                                                .foregroundColor(PremiereTheme.textPrimary)
+                                        }
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .background(PremiereTheme.headerBackground.opacity(0.92))
+                                        .cornerRadius(4)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 4)
+                                                .stroke(PremiereTheme.premiereBlue.opacity(0.7), lineWidth: 1)
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                    .offset(x: 16, y: rulerHeight + trackHeight * 2 + 4)
+                                }
+
+                                playheadOverlay(totalHeight: rulerHeight + CGFloat(store.project.sequence.tracks.count) * trackHeight + 4)
                             }
+                            .frame(width: contentWidth, alignment: .topLeading)
+                            .coordinateSpace(name: "timelineCanvas")
                         }
                     }
                 }
             }
         }
+        .sheet(isPresented: $showPhotosPicker) {
+            MediaPhotosPicker(
+                onStartLoading: { count in
+                    store.beginImporting(count: count)
+                },
+                onPicked: { urls in
+                    store.importMedia(from: urls, autoAddToTimeline: true)
+                }
+            )
+        }
+        .sheet(isPresented: $showFilesPicker) {
+            MediaDocumentPicker(
+                onStartLoading: { count in
+                    store.beginImporting(count: count)
+                },
+                onPicked: { urls in
+                    store.importMedia(from: urls, autoAddToTimeline: true)
+                }
+            )
+        }
     }
 
-    // MARK: - Timeline Header Bar
+    // MARK: - Timeline Header Bar (with 1-Tap Add Media & Premiere Clip Controls)
     private var timelineHeaderBar: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             PremiereTabItem(title: store.project.sequence.name, isActive: true) {
                 store.focusedPanel = .timeline
+            }
+
+            // Direct 1-Tap Add Media Menu right inside Timeline!
+            Menu {
+                Button {
+                    showPhotosPicker = true
+                } label: {
+                    Label("Add Video / Photo from Photos", systemImage: "photo.on.rectangle.angled")
+                }
+                Button {
+                    showFilesPicker = true
+                } label: {
+                    Label("Add Video / Audio from Files", systemImage: "folder")
+                }
+                Divider()
+                Button {
+                    store.addGraphicTitleAtPlayhead()
+                    showInspector = true
+                } label: {
+                    Label("Add Title / Text Graphic", systemImage: "textformat")
+                }
+                Button {
+                    store.createSampleBarsAndTone()
+                } label: {
+                    Label("Add SMPTE HD Color Bars", systemImage: "rectangle.split.3x1.fill")
+                }
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 9.5, weight: .bold))
+                    Text("Media")
+                        .font(.system(size: 9.5, weight: .semibold))
+                }
+                .foregroundColor(.white)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(PremiereTheme.premiereBlue)
+                .cornerRadius(3)
             }
 
             // Snap Magnet Toggle
@@ -110,77 +187,90 @@ struct TimelineView: View {
                 store.showToast(store.snapEnabled ? "Snap Enabled (S)" : "Snap Disabled")
             } label: {
                 Image(systemName: "magnet")
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(store.snapEnabled ? PremiereTheme.premiereBlueLight : PremiereTheme.textMuted)
-                    .frame(width: 22, height: 20)
+                    .frame(width: 20, height: 20)
                     .background(store.snapEnabled ? PremiereTheme.premiereBlue.opacity(0.18) : Color.clear)
                     .cornerRadius(2)
             }
             .buttonStyle(.plain)
 
-            // Linked Selection Toggle
-            Button {
-                store.linkedSelection.toggle()
-            } label: {
-                Image(systemName: "link")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundColor(store.linkedSelection ? PremiereTheme.premiereBlueLight : PremiereTheme.textMuted)
-                    .frame(width: 22, height: 20)
-            }
-            .buttonStyle(.plain)
-
-            // Quick Selected Clip Actions
+            // Quick Selected Clip Edit Controls
             if let clip = store.selectedClip {
                 Divider().frame(height: 14).background(PremiereTheme.subtleStroke)
 
-                Button {
-                    store.razorSplitAtPlayhead()
-                } label: {
-                    Image(systemName: "scissors")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(PremiereTheme.textPrimary)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    store.duplicateSelectedClip()
-                } label: {
-                    Image(systemName: "plus.square.on.square")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(PremiereTheme.textPrimary)
-                }
-                .buttonStyle(.plain)
-
-                Menu {
-                    ForEach(ClipLabelColor.allCases) { color in
-                        Button(color.rawValue) {
-                            store.updateSelectedClip({ $0.labelColor = color }, rebuildNow: false)
-                            store.saveProject()
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        // Split at Playhead
+                        clipToolbarBtn(icon: "scissors", label: "Split") {
+                            store.razorSplitAtPlayhead()
                         }
-                    }
-                } label: {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(clip.labelColor.bodyColor)
-                        .frame(width: 12, height: 12)
-                        .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color.white.opacity(0.5), lineWidth: 0.7))
-                }
 
-                Button {
-                    store.deleteSelectedClip(ripple: true)
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(PremiereTheme.recordRed)
+                        // Trim Start to Playhead (Q)
+                        clipToolbarBtn(icon: "arrow.right.to.line.compact", label: "In") {
+                            store.trimSelectedClipStartToPlayhead()
+                        }
+
+                        // Trim End to Playhead (W)
+                        clipToolbarBtn(icon: "arrow.left.to.line.compact", label: "Out") {
+                            store.trimSelectedClipEndToPlayhead()
+                        }
+
+                        // Jump to Effect Controls (Motion / Speed / Volume)
+                        clipToolbarBtn(icon: "slider.horizontal.3", label: "FX") {
+                            store.topLeftTab = .effectControls
+                            store.focusedPanel = .source
+                        }
+
+                        // Jump to Lumetri Color
+                        if clip.kind != .audio {
+                            clipToolbarBtn(icon: "paintpalette", label: "Color") {
+                                store.rightInspectorTab = .lumetriColor
+                                showInspector = true
+                                store.focusedPanel = .inspector
+                            }
+                        }
+
+                        // Duplicate
+                        clipToolbarBtn(icon: "plus.square.on.square", label: nil) {
+                            store.duplicateSelectedClip()
+                        }
+
+                        // Label Color
+                        Menu {
+                            ForEach(ClipLabelColor.allCases) { color in
+                                Button(color.rawValue) {
+                                    store.updateSelectedClip({ $0.labelColor = color }, rebuildNow: false)
+                                    store.saveProject()
+                                }
+                            }
+                        } label: {
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(clip.labelColor.bodyColor)
+                                .frame(width: 13, height: 13)
+                                .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color.white.opacity(0.6), lineWidth: 0.7))
+                        }
+
+                        // Ripple Delete
+                        Button {
+                            store.deleteSelectedClip(ripple: true)
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: 10.5))
+                                .foregroundColor(PremiereTheme.recordRed)
+                                .frame(width: 22, height: 20)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.plain)
+            } else {
+                Spacer()
             }
 
-            Spacer()
-
             // Timeline Zoom Control
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 Button {
-                    store.pixelsPerSecond = max(16, store.pixelsPerSecond - 12)
+                    store.pixelsPerSecond = max(14, store.pixelsPerSecond - 12)
                 } label: {
                     Image(systemName: "minus.magnifyingglass")
                         .font(.system(size: 10))
@@ -188,9 +278,9 @@ struct TimelineView: View {
                 }
                 .buttonStyle(.plain)
 
-                Slider(value: $store.pixelsPerSecond, in: 16...160)
+                Slider(value: $store.pixelsPerSecond, in: 14...160)
                     .tint(PremiereTheme.premiereBlue)
-                    .frame(width: 58)
+                    .frame(width: 48)
 
                 Button {
                     store.pixelsPerSecond = min(160, store.pixelsPerSecond + 12)
@@ -201,32 +291,49 @@ struct TimelineView: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.trailing, 6)
+            .padding(.trailing, 5)
         }
+    }
+
+    private func clipToolbarBtn(icon: String, label: String?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 2) {
+                Image(systemName: icon)
+                    .font(.system(size: 9.5, weight: .semibold))
+                if let label = label {
+                    Text(label)
+                        .font(.system(size: 9, weight: .semibold))
+                }
+            }
+            .foregroundColor(PremiereTheme.textPrimary)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 3)
+            .background(PremiereTheme.panelElevated)
+            .cornerRadius(2)
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Track Headers
     private func videoTrackHeader(_ track: TimelineTrack) -> some View {
         HStack(spacing: 4) {
-            // Lock button
             Button {
                 store.updateTrack(track.id) { $0.isLocked.toggle() }
             } label: {
                 Image(systemName: track.isLocked ? "lock.fill" : "lock.open")
                     .font(.system(size: 9))
                     .foregroundColor(track.isLocked ? PremiereTheme.premiereBlueLight : PremiereTheme.textMuted)
-                    .frame(width: 16)
+                    .frame(width: 15)
             }
             .buttonStyle(.plain)
 
-            // Target Track Badge (e.g., V1)
             Button {
                 store.setTargetTrack(track.id)
             } label: {
                 Text(track.name)
                     .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                     .foregroundColor(track.isTargeted ? .white : PremiereTheme.textSecondary)
-                    .frame(width: 24, height: 18)
+                    .frame(width: 24, height: 19)
                     .background(track.isTargeted ? PremiereTheme.premiereBlue : PremiereTheme.panelElevated)
                     .cornerRadius(2)
             }
@@ -234,18 +341,17 @@ struct TimelineView: View {
 
             Spacer()
 
-            // Visibility Eye Toggle
             Button {
                 store.updateTrack(track.id) { $0.isVisible.toggle() }
             } label: {
                 Image(systemName: track.isVisible ? "eye.fill" : "eye.slash")
                     .font(.system(size: 10))
                     .foregroundColor(track.isVisible ? PremiereTheme.textSecondary : PremiereTheme.textMuted)
-                    .frame(width: 20)
+                    .frame(width: 18)
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 5)
         .frame(width: headerWidth, height: trackHeight)
         .background(PremiereTheme.headerBackground)
         .overlay(
@@ -262,7 +368,7 @@ struct TimelineView: View {
                 Image(systemName: track.isLocked ? "lock.fill" : "lock.open")
                     .font(.system(size: 8.5))
                     .foregroundColor(track.isLocked ? PremiereTheme.premiereBlueLight : PremiereTheme.textMuted)
-                    .frame(width: 14)
+                    .frame(width: 13)
             }
             .buttonStyle(.plain)
 
@@ -270,48 +376,45 @@ struct TimelineView: View {
                 store.setTargetTrack(track.id)
             } label: {
                 Text(track.name)
-                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
                     .foregroundColor(track.isTargeted ? .white : PremiereTheme.textSecondary)
-                    .frame(width: 22, height: 18)
+                    .frame(width: 20, height: 18)
                     .background(track.isTargeted ? PremiereTheme.premiereBlue : PremiereTheme.panelElevated)
                     .cornerRadius(2)
             }
             .buttonStyle(.plain)
 
-            // Mute M
             Button {
                 store.updateTrack(track.id) { $0.isMuted.toggle() }
             } label: {
                 Text("M")
                     .font(.system(size: 8.5, weight: .bold))
                     .foregroundColor(track.isMuted ? .black : PremiereTheme.textSecondary)
-                    .frame(width: 16, height: 16)
+                    .frame(width: 15, height: 16)
                     .background(track.isMuted ? PremiereTheme.muteGreen : PremiereTheme.panelElevated)
                     .cornerRadius(2)
             }
             .buttonStyle(.plain)
 
-            // Solo S
             Button {
                 store.updateTrack(track.id) { $0.isSolo.toggle() }
             } label: {
                 Text("S")
                     .font(.system(size: 8.5, weight: .bold))
                     .foregroundColor(track.isSolo ? .black : PremiereTheme.textSecondary)
-                    .frame(width: 16, height: 16)
+                    .frame(width: 15, height: 16)
                     .background(track.isSolo ? PremiereTheme.soloAmber : PremiereTheme.panelElevated)
                     .cornerRadius(2)
             }
             .buttonStyle(.plain)
 
-            // Voiceover Mic Record
             Button {
                 store.toggleVoiceoverRecording(on: track.id)
             } label: {
                 Image(systemName: store.voiceoverRecorder.isRecording ? "stop.circle.fill" : "mic.fill")
                     .font(.system(size: 9.5))
                     .foregroundColor(store.voiceoverRecorder.isRecording ? PremiereTheme.recordRed : PremiereTheme.textSecondary)
-                    .frame(width: 16)
+                    .frame(width: 15)
             }
             .buttonStyle(.plain)
         }
@@ -329,11 +432,10 @@ struct TimelineView: View {
         ZStack(alignment: .topLeading) {
             Canvas { ctx, size in
                 let pps = store.pixelsPerSecond
-                let stepSeconds: Double = pps < 30 ? 5.0 : (pps < 65 ? 2.0 : 1.0)
+                let stepSeconds: Double = pps < 28 ? 5.0 : (pps < 65 ? 2.0 : 1.0)
 
-                // Yellow Premiere work-area render bar along top
                 if !store.project.sequence.clips.isEmpty {
-                    let barW = CGFloat(store.project.sequence.duration * pps)
+                    let barW = CGFloat(store.project.sequence.actualDuration * pps)
                     ctx.fill(
                         Path(CGRect(x: 0, y: 0, width: barW, height: 2.5)),
                         with: .color(PremiereTheme.renderYellow)
@@ -356,7 +458,6 @@ struct TimelineView: View {
                         at: CGPoint(x: x + 28, y: 10)
                     )
 
-                    // Minor sub-ticks
                     let subStep = stepSeconds / 4.0
                     for sub in 1..<4 {
                         let sx = CGFloat((t + Double(sub) * subStep) * pps)
@@ -369,7 +470,6 @@ struct TimelineView: View {
                 }
             }
 
-            // Sequence Markers on Ruler
             ForEach(store.project.sequence.markers) { marker in
                 let mx = CGFloat(marker.time * store.pixelsPerSecond)
                 Image(systemName: "bookmark.fill")
@@ -388,8 +488,8 @@ struct TimelineView: View {
             alignment: .bottom
         )
         .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .named("timelineCanvas"))
                 .onChanged { val in
                     let t = max(0, Double(val.location.x) / store.pixelsPerSecond)
                     store.seekProgram(to: t)
@@ -408,10 +508,17 @@ struct TimelineView: View {
                     Rectangle().fill(PremiereTheme.divider).frame(height: 1),
                     alignment: .bottom
                 )
+                .onTapGesture(coordinateSpace: .named("timelineCanvas")) { loc in
+                    // Tap empty lane space to move playhead there
+                    store.focusedPanel = .timeline
+                    let t = max(0, Double(loc.x) / store.pixelsPerSecond)
+                    store.seekProgram(to: t)
+                }
 
             ForEach(clips) { clip in
                 TimelineClipBlockView(
                     clip: clip,
+                    track: track,
                     trackHeight: trackHeight,
                     pixelsPerSecond: store.pixelsPerSecond,
                     isSelected: store.selectedClipID == clip.id
@@ -425,17 +532,15 @@ struct TimelineView: View {
     private func playheadOverlay(totalHeight: CGFloat) -> some View {
         let x = CGFloat(store.currentTime * store.pixelsPerSecond)
         return ZStack(alignment: .top) {
-            // Vertical 1.5pt line
             Rectangle()
                 .fill(PremiereTheme.premiereBlue)
                 .frame(width: 1.5, height: totalHeight)
 
-            // Classic Blue Pentagon Shield Cap
             PremierePlayheadCap()
                 .fill(PremiereTheme.premiereBlue)
-                .frame(width: 12, height: 12)
+                .frame(width: 13, height: 13)
         }
-        .offset(x: x - 6)
+        .offset(x: x - 6.5)
         .allowsHitTesting(false)
     }
 }
@@ -453,29 +558,29 @@ struct PremierePlayheadCap: Shape {
     }
 }
 
-/// Interactive Timeline Clip Block with:
-/// - Premiere Label Header + `fx` badge + Thumbnail / Waveform body
-/// - Drag to reposition horizontally
-/// - Razor Tool (C) tap-to-split at exact tapped timestamp
-/// - Left & Right Trim Handles when selected
+/// Interactive Timeline Clip Block:
+/// - Tap to select (or split when Razor tool is active)
+/// - Once selected, dragging moves smoothly in `timelineCanvas` coordinate space (horizontally & across tracks!)
+/// - Wide 24pt touch-friendly Left & Right trim handles with snapshot-based jitter-free trimming
 struct TimelineClipBlockView: View {
     @EnvironmentObject var store: EditorStore
     let clip: TimelineClip
+    let track: TimelineTrack
     let trackHeight: CGFloat
     let pixelsPerSecond: Double
     let isSelected: Bool
 
-    @State private var dragStartInitialTime: Double? = nil
-    @State private var trimAccumulator: Double = 0
+    @State private var dragInitialClip: TimelineClip? = nil
+    @State private var dragInitialTrackIndex: Int? = nil
+    @State private var trimInitialClip: TimelineClip? = nil
 
     var body: some View {
-        let width = max(24, CGFloat(clip.duration * pixelsPerSecond))
+        let width = max(28, CGFloat(clip.duration * pixelsPerSecond))
         let xOffset = CGFloat(clip.startTime * pixelsPerSecond)
 
         ZStack(alignment: .leading) {
-            // Clip Body Background
+            // Clip Body
             VStack(spacing: 0) {
-                // Premiere Top Label Strip
                 HStack(spacing: 3) {
                     if !clip.lumetri.isDefault || !clip.motion.isDefault {
                         Text("fx")
@@ -486,23 +591,22 @@ struct TimelineClipBlockView: View {
                             .cornerRadius(1)
                     }
                     Text(clip.name)
-                        .font(.system(size: 8.5, weight: .semibold))
+                        .font(.system(size: 9, weight: .semibold))
                         .foregroundColor(isSelected ? .black : .white)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     if abs(clip.speed - 1.0) > 0.02 {
                         Text("\(Int(clip.speed * 100))%")
                             .font(.system(size: 7.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(isSelected ? .black.opacity(0.7) : .white.opacity(0.85))
+                            .foregroundColor(isSelected ? .black.opacity(0.75) : .white.opacity(0.85))
                     }
                 }
-                .padding(.horizontal, 4)
-                .frame(height: 12)
+                .padding(.horizontal, 5)
+                .frame(height: 13)
                 .background(isSelected ? Color(hex: 0xD8E6F7) : clip.labelColor.headerColor)
 
-                // Lower Clip Visual (Thumbnail or Audio Waveform or Graphic Badge)
                 ZStack(alignment: .leading) {
-                    (isSelected ? clip.labelColor.bodyColor.opacity(0.85) : clip.labelColor.bodyColor)
+                    (isSelected ? clip.labelColor.bodyColor.opacity(0.88) : clip.labelColor.bodyColor)
 
                     if let mediaID = clip.mediaAssetID,
                        clip.kind == .audio,
@@ -515,38 +619,33 @@ struct TimelineClipBlockView: View {
                             Image(uiImage: thumb)
                                 .resizable()
                                 .scaledToFill()
-                                .frame(width: min(32, width - 4), height: trackHeight - 14)
+                                .frame(width: min(38, max(16, width - 8)), height: trackHeight - 16)
                                 .clipped()
-                                .opacity(0.85)
+                                .opacity(0.88)
                             Spacer(minLength: 0)
                         }
                     } else if clip.kind == .graphic {
                         HStack(spacing: 3) {
                             Image(systemName: "textformat")
-                                .font(.system(size: 9))
+                                .font(.system(size: 9.5))
                             Text(clip.graphic?.text ?? "Graphic")
-                                .font(.system(size: 8))
+                                .font(.system(size: 8.5))
                                 .lineLimit(1)
                         }
-                        .foregroundColor(.white.opacity(0.9))
-                        .padding(.horizontal, 4)
+                        .foregroundColor(.white.opacity(0.92))
+                        .padding(.horizontal, 5)
                     }
 
-                    // Transition Corner Triangles
                     if clip.transitionIn != .none {
                         HStack {
-                            Rectangle()
-                                .fill(Color.white.opacity(0.45))
-                                .frame(width: 6)
+                            Rectangle().fill(Color.white.opacity(0.5)).frame(width: 6)
                             Spacer()
                         }
                     }
                     if clip.transitionOut != .none {
                         HStack {
                             Spacer()
-                            Rectangle()
-                                .fill(Color.white.opacity(0.45))
-                                .frame(width: 6)
+                            Rectangle().fill(Color.white.opacity(0.5)).frame(width: 6)
                         }
                     }
                 }
@@ -556,7 +655,7 @@ struct TimelineClipBlockView: View {
             .clipShape(RoundedRectangle(cornerRadius: 2))
             .overlay(
                 RoundedRectangle(cornerRadius: 2)
-                    .stroke(isSelected ? Color.white : Color.black.opacity(0.65), lineWidth: isSelected ? 1.5 : 1)
+                    .stroke(isSelected ? Color.white : Color.black.opacity(0.65), lineWidth: isSelected ? 1.8 : 1)
             )
             .contentShape(Rectangle())
             .onTapGesture(coordinateSpace: .local) { location in
@@ -567,21 +666,44 @@ struct TimelineClipBlockView: View {
                     store.razorSplitClip(clip.id, at: tapSeconds)
                 }
             }
-            .gesture(
-                DragGesture()
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 6, coordinateSpace: .named("timelineCanvas"))
                     .onChanged { value in
-                        guard store.activeTool != .razor else { return }
-                        if dragStartInitialTime == nil {
-                            dragStartInitialTime = clip.startTime
-                            store.selectedClipID = clip.id
+                        guard store.activeTool != .razor, isSelected else { return }
+                        if dragInitialClip == nil {
+                            store.recordHistory("Move \(clip.name)")
+                            dragInitialClip = clip
+                            dragInitialTrackIndex = track.index
                         }
+                        guard let baseClip = dragInitialClip else { return }
                         let deltaSec = Double(value.translation.width) / pixelsPerSecond
-                        let newStart = (dragStartInitialTime ?? clip.startTime) + deltaSec
-                        store.moveClip(clip.id, toNewStart: newStart)
+                        let newStart = baseClip.startTime + deltaSec
+
+                        // Vertical track switching (V3->V2->V1 or A1->A2->A3)
+                        var targetTrackID = baseClip.trackID
+                        if let baseTrackIdx = dragInitialTrackIndex {
+                            let rowShift = Int((value.translation.height / trackHeight).rounded())
+                            if rowShift != 0 {
+                                let newIndex: Int
+                                if track.kind == .video {
+                                    // Video tracks are displayed descending (V3 top, V1 bottom)
+                                    newIndex = max(1, min(3, baseTrackIdx - rowShift))
+                                } else {
+                                    // Audio tracks are displayed ascending (A1 top, A3 bottom)
+                                    newIndex = max(1, min(3, baseTrackIdx + rowShift))
+                                }
+                                if let dest = store.project.sequence.tracks.first(where: { $0.kind == track.kind && $0.index == newIndex }) {
+                                    targetTrackID = dest.id
+                                }
+                            }
+                        }
+
+                        store.moveClip(clip.id, toNewStart: newStart, targetTrackID: targetTrackID)
                     }
                     .onEnded { _ in
-                        if dragStartInitialTime != nil {
-                            dragStartInitialTime = nil
+                        if dragInitialClip != nil {
+                            dragInitialClip = nil
+                            dragInitialTrackIndex = nil
                             store.commitClipEdit(actionName: "Moved \(clip.name)")
                         }
                     }
@@ -591,7 +713,19 @@ struct TimelineClipBlockView: View {
                     store.selectedClipID = clip.id
                     store.razorSplitAtPlayhead()
                 } label: {
-                    Label("Razor Split at Playhead", systemImage: "scissors")
+                    Label("Split at Playhead", systemImage: "scissors")
+                }
+                Button {
+                    store.selectedClipID = clip.id
+                    store.trimSelectedClipStartToPlayhead()
+                } label: {
+                    Label("Trim Start to Playhead (Q)", systemImage: "arrow.right.to.line.compact")
+                }
+                Button {
+                    store.selectedClipID = clip.id
+                    store.trimSelectedClipEndToPlayhead()
+                } label: {
+                    Label("Trim End to Playhead (W)", systemImage: "arrow.left.to.line.compact")
                 }
                 Button {
                     store.selectedClipID = clip.id
@@ -620,11 +754,11 @@ struct TimelineClipBlockView: View {
                 }
             }
 
-            // Left & Right Trim Handles on Selected Clip
-            if isSelected && width > 32 {
-                HStack {
+            // Wide 22pt Touch-Friendly Left & Right Trim Handles when Selected
+            if isSelected && width > 36 {
+                HStack(spacing: 0) {
                     trimHandle(isLeft: true)
-                    Spacer()
+                    Spacer(minLength: 0)
                     trimHandle(isLeft: false)
                 }
                 .frame(width: width, height: trackHeight - 3)
@@ -634,28 +768,41 @@ struct TimelineClipBlockView: View {
     }
 
     private func trimHandle(isLeft: Bool) -> some View {
-        Rectangle()
-            .fill(PremiereTheme.premiereBlueLight.opacity(0.9))
-            .frame(width: 7, height: trackHeight - 3)
-            .gesture(
-                DragGesture()
-                    .onChanged { val in
-                        let delta = Double(val.translation.width) / pixelsPerSecond
-                        let step = delta - trimAccumulator
-                        if abs(step) >= 0.04 {
-                            if isLeft {
-                                store.trimClipStart(clip.id, deltaSeconds: step)
-                            } else {
-                                store.trimClipEnd(clip.id, deltaSeconds: step)
-                            }
-                            trimAccumulator = delta
-                        }
+        ZStack(alignment: isLeft ? .leading : .trailing) {
+            Color.clear
+                .frame(width: 22, height: trackHeight - 3)
+                .contentShape(Rectangle())
+
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(Color.white)
+                .frame(width: 5, height: trackHeight - 5)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .stroke(PremiereTheme.premiereBlue, lineWidth: 1)
+                )
+        }
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 1, coordinateSpace: .named("timelineCanvas"))
+                .onChanged { val in
+                    if trimInitialClip == nil {
+                        store.recordHistory(isLeft ? "Trim Start \(clip.name)" : "Trim End \(clip.name)")
+                        trimInitialClip = clip
                     }
-                    .onEnded { _ in
-                        trimAccumulator = 0
+                    guard let base = trimInitialClip else { return }
+                    let deltaSec = Double(val.translation.width) / pixelsPerSecond
+                    if isLeft {
+                        store.applyTrimStart(clipID: clip.id, initialClip: base, deltaSeconds: deltaSec)
+                    } else {
+                        store.applyTrimEnd(clipID: clip.id, initialClip: base, deltaSeconds: deltaSec)
+                    }
+                }
+                .onEnded { _ in
+                    if trimInitialClip != nil {
+                        trimInitialClip = nil
                         store.commitClipEdit(actionName: isLeft ? "Trimmed In" : "Trimmed Out")
                     }
-            )
+                }
+        )
     }
 }
 

@@ -150,14 +150,26 @@ struct ImportModeView: View {
         }
         .background(PremiereTheme.panelBackground)
         .sheet(isPresented: $showPhotosPicker) {
-            MediaPhotosPicker { urls in
-                store.importMedia(from: urls, autoAddToTimeline: false)
-            }
+            MediaPhotosPicker(
+                onStartLoading: { count in
+                    store.beginImporting(count: count)
+                },
+                onPicked: { urls in
+                    store.importMedia(from: urls, autoAddToTimeline: true)
+                    store.mode = .edit
+                }
+            )
         }
         .sheet(isPresented: $showFilesPicker) {
-            MediaDocumentPicker { urls in
-                store.importMedia(from: urls, autoAddToTimeline: false)
-            }
+            MediaDocumentPicker(
+                onStartLoading: { count in
+                    store.beginImporting(count: count)
+                },
+                onPicked: { urls in
+                    store.importMedia(from: urls, autoAddToTimeline: true)
+                    store.mode = .edit
+                }
+            )
         }
     }
 

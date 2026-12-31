@@ -28,16 +28,18 @@ final class EditorStore: ObservableObject {
     // MARK: - Timeline Playback & View
     @Published var currentTime: Double = 0.0
     @Published var isPlaying: Bool = false
-    @Published var pixelsPerSecond: Double = 52.0
+    @Published var pixelsPerSecond: Double = 46.0
     @Published var snapEnabled: Bool = true
     @Published var linkedSelection: Bool = true
     @Published var showSafeMargins: Bool = false
     @Published var programZoomLabel: String = "Fit"
 
-    // MARK: - Meters & Status
+    // MARK: - Meters, Loading & Status
     @Published var leftMeterLevel: Double = 0.0
     @Published var rightMeterLevel: Double = 0.0
     @Published var toastMessage: String? = nil
+    @Published var isImporting: Bool = false
+    @Published var importingLabel: String = ""
 
     // MARK: - History
     @Published var undoStack: [HistoryEntry] = []
@@ -55,7 +57,9 @@ final class EditorStore: ObservableObject {
 
     private var timeObserverToken: Any?
     private var sourceTimeObserverToken: Any?
+    private var endObserver: NSObjectProtocol?
     private var meterTimer: Timer?
+    private var liveRebuildTask: Task<Void, Never>?
     private var isRebuildingComposition = false
 
     init() {
@@ -118,7 +122,7 @@ final class EditorStore: ObservableObject {
     }
 
     // MARK: - Undo / Redo & Persistence
-    private func recordHistory(_ actionName: String) {
+    func recordHistory(_ actionName: String) {
         undoStack.append(HistoryEntry(actionName: actionName, timestamp: Date(), snapshot: project))
         if undoStack.count > 40 {
             undoStack.removeFirst()
@@ -150,54 +154,87 @@ final class EditorStore: ObservableObject {
     func showToast(_ message: String) {
         toastMessage = message
         Task {
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
             if self.toastMessage == message {
                 self.toastMessage = nil
             }
         }
     }
 
+    func beginImporting(count: Int) {
+        isImporting = true
+        importingLabel = count == 1 ? "Importing video..." : "Importing \(count) items..."
+    }
+
     // MARK: - Media Import & Generators
-    func importMedia(from urls: [URL], autoAddToTimeline: Bool = false) {
+    func importMedia(from urls: [URL], autoAddToTimeline: Bool = true) {
+        if urls.isEmpty {
+            isImporting = false
+            importingLabel = ""
+            showToast("Could not load selected media")
+            return
+        }
+
+        isImporting = true
+        importingLabel = urls.count == 1 ? "Adding to timeline..." : "Adding \(urls.count) items..."
+
         Task {
             var addedCount = 0
+            var firstAddedStart: Double? = nil
+
             for url in urls {
                 do {
                     let item = try await MediaManager.shared.importMediaFile(from: url)
                     self.recordHistory("Import \(item.name)")
                     self.project.mediaAssets.append(item)
                     self.loadPreview(for: item)
-                    if self.selectedMediaID == nil {
-                        self.selectMediaForSourceMonitor(item)
-                    }
+                    self.selectMediaForSourceMonitor(item)
+
                     if autoAddToTimeline {
-                        self.appendMediaToTimeline(item, recordUndo: false)
+                        let placedStart = self.appendMediaToTimelineRaw(item)
+                        if firstAddedStart == nil {
+                            firstAddedStart = placedStart
+                        }
                     }
                     addedCount += 1
                 } catch {
                     self.showToast("Import error: \(error.localizedDescription)")
                 }
             }
+
+            self.isImporting = false
+            self.importingLabel = ""
+
             if addedCount > 0 {
-                self.saveProject()
-                self.showToast("Imported \(addedCount) media item(s)")
+                if autoAddToTimeline {
+                    self.saveAndRebuild(seekTo: firstAddedStart ?? self.currentTime)
+                    self.showToast("Added \(addedCount) clip(s) to Timeline")
+                } else {
+                    self.saveProject()
+                    self.showToast("Imported \(addedCount) item(s) to Project Bin")
+                }
             }
         }
     }
 
     func createSampleBarsAndTone() {
+        isImporting = true
+        importingLabel = "Generating SMPTE HD Bars..."
         Task {
             do {
-                showToast("Generating SMPTE HD Bars...")
                 let item = try await MediaManager.shared.generateSMPTEColorBarsClip(duration: 6.0)
                 recordHistory("Generate SMPTE Bars")
                 project.mediaAssets.append(item)
                 loadPreview(for: item)
                 selectMediaForSourceMonitor(item)
-                appendMediaToTimeline(item, recordUndo: false)
-                saveAndRebuild()
+                let start = appendMediaToTimelineRaw(item)
+                isImporting = false
+                importingLabel = ""
+                saveAndRebuild(seekTo: start)
                 showToast("Added SMPTE HD Color Bars")
             } catch {
+                isImporting = false
+                importingLabel = ""
                 showToast("Generator failed: \(error.localizedDescription)")
             }
         }
@@ -296,7 +333,6 @@ final class EditorStore: ObservableObject {
         recordHistory(overwrite ? "Overwrite \(media.name)" : "Insert \(media.name)")
 
         if !overwrite {
-            // Shift clips on target track at or after playhead to the right
             for idx in project.sequence.clips.indices {
                 if project.sequence.clips[idx].trackID == track.id && project.sequence.clips[idx].startTime >= currentTime - 0.01 {
                     project.sequence.clips[idx].startTime += clipDur
@@ -316,19 +352,18 @@ final class EditorStore: ObservableObject {
         )
         project.sequence.clips.append(newClip)
         selectedClipID = newClip.id
-        currentTime = newClip.endTime
         saveAndRebuild(seekTo: newClip.startTime)
         showToast(overwrite ? "Overwrote \(media.name) on \(track.name)" : "Inserted \(media.name) on \(track.name)")
     }
 
-    func appendMediaToTimeline(_ media: MediaAssetItem, recordUndo: Bool = true) {
+    @discardableResult
+    private func appendMediaToTimelineRaw(_ media: MediaAssetItem) -> Double {
         let targetTrack: TimelineTrack? = (media.kind == .audio) ? targetedAudioTrack : targetedVideoTrack
-        guard let track = targetTrack else { return }
+        guard let track = targetTrack else { return currentTime }
         guard !track.isLocked else {
             showToast("Track \(track.name) is locked")
-            return
+            return currentTime
         }
-        if recordUndo { recordHistory("Add \(media.name)") }
 
         let endOfTrack = project.sequence.clips
             .filter { $0.trackID == track.id }
@@ -347,7 +382,14 @@ final class EditorStore: ObservableObject {
         )
         project.sequence.clips.append(clip)
         selectedClipID = clip.id
-        saveAndRebuild(seekTo: clip.startTime)
+        return clip.startTime
+    }
+
+    func appendMediaToTimeline(_ media: MediaAssetItem, recordUndo: Bool = true) {
+        if recordUndo { recordHistory("Add \(media.name)") }
+        let start = appendMediaToTimelineRaw(media)
+        saveAndRebuild(seekTo: start)
+        showToast("Added \(media.name) to Timeline")
     }
 
     func addGraphicTitleAtPlayhead(text: String = "Premiere Pro Title", subtitle: String = "FilmCraft iOS") {
@@ -389,13 +431,13 @@ final class EditorStore: ObservableObject {
             showToast("Track is locked")
             return
         }
-        let minEdge = 0.15
+        let minEdge = 0.12
         guard splitTime > clip.startTime + minEdge && splitTime < clip.endTime - minEdge else {
-            showToast("Move playhead inside clip to cut")
+            showToast("Move playhead inside clip to split")
             return
         }
 
-        recordHistory("Razor Cut \(clip.name)")
+        recordHistory("Split \(clip.name)")
 
         let leftDur = splitTime - clip.startTime
         let rightDur = clip.duration - leftDur
@@ -415,27 +457,76 @@ final class EditorStore: ObservableObject {
         project.sequence.clips.insert(rightClip, at: index + 1)
         selectedClipID = rightClip.id
         saveAndRebuild(seekTo: splitTime)
-        showToast("Cut at \(TimecodeFormatter.format(seconds: splitTime))")
+        showToast("Split at \(TimecodeFormatter.format(seconds: splitTime))")
     }
 
     func razorSplitAtPlayhead() {
         if let selID = selectedClipID,
            let clip = project.sequence.clips.first(where: { $0.id == selID }),
-           currentTime > clip.startTime + 0.15 && currentTime < clip.endTime - 0.15 {
+           currentTime > clip.startTime + 0.12 && currentTime < clip.endTime - 0.12 {
             razorSplitClip(selID, at: currentTime)
             return
         }
-        // Otherwise cut any unlocked clip under playhead
         let targets = project.sequence.clips.filter { clip in
             let unlocked = !(project.sequence.tracks.first(where: { $0.id == clip.trackID })?.isLocked ?? false)
-            return unlocked && currentTime > clip.startTime + 0.15 && currentTime < clip.endTime - 0.15
+            return unlocked && currentTime > clip.startTime + 0.12 && currentTime < clip.endTime - 0.12
         }
         guard !targets.isEmpty else {
-            showToast("No clip under playhead to cut")
+            showToast("Move blue playhead over a clip to split")
             return
         }
         for c in targets {
             razorSplitClip(c.id, at: currentTime)
+        }
+    }
+
+    /// Premiere Pro "Q" — Trim Selected Clip's Start (In-Point) right to the Playhead
+    func trimSelectedClipStartToPlayhead() {
+        guard let id = selectedClipID,
+              let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
+        let clip = project.sequence.clips[idx]
+        guard currentTime > clip.startTime + 0.05 && currentTime < clip.endTime - 0.15 else {
+            showToast("Move playhead inside clip to trim start")
+            return
+        }
+        recordHistory("Trim Start \(clip.name)")
+        let delta = currentTime - clip.startTime
+        project.sequence.clips[idx].startTime = currentTime
+        project.sequence.clips[idx].sourceStart += delta * clip.speed
+        project.sequence.clips[idx].duration -= delta
+        saveAndRebuild(seekTo: currentTime)
+        showToast("Trimmed start to playhead")
+    }
+
+    /// Premiere Pro "W" — Trim Selected Clip's End (Out-Point) right to the Playhead
+    func trimSelectedClipEndToPlayhead() {
+        guard let id = selectedClipID,
+              let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
+        let clip = project.sequence.clips[idx]
+        guard currentTime > clip.startTime + 0.15 && currentTime < clip.endTime - 0.05 else {
+            showToast("Move playhead inside clip to trim end")
+            return
+        }
+        recordHistory("Trim End \(clip.name)")
+        project.sequence.clips[idx].duration = currentTime - clip.startTime
+        saveAndRebuild(seekTo: max(clip.startTime, currentTime - 0.05))
+        showToast("Trimmed end to playhead")
+    }
+
+    /// Adjust clip speed and automatically recalculate clip duration proportionally
+    func setSelectedClipSpeed(_ newSpeed: Double, commit: Bool = false) {
+        guard let id = selectedClipID,
+              let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
+        let clampedSpeed = max(0.25, min(4.0, newSpeed))
+        var clip = project.sequence.clips[idx]
+        let sourceSpan = max(0.1, clip.duration * clip.speed)
+        clip.speed = clampedSpeed
+        clip.duration = max(0.15, sourceSpan / clampedSpeed)
+        project.sequence.clips[idx] = clip
+        if commit {
+            saveAndRebuild(seekTo: min(currentTime, clip.endTime))
+        } else {
+            scheduleLiveRebuild()
         }
     }
 
@@ -460,7 +551,7 @@ final class EditorStore: ObservableObject {
             }
         }
         selectedClipID = nil
-        saveAndRebuild(seekTo: min(currentTime, project.sequence.duration))
+        saveAndRebuild(seekTo: min(currentTime, project.sequence.actualDuration))
         showToast(ripple ? "Ripple Deleted" : "Deleted Clip")
     }
 
@@ -476,17 +567,25 @@ final class EditorStore: ObservableObject {
         showToast("Duplicated \(clip.name)")
     }
 
+    /// Move clip using absolute start time and optional target track ID (jitter-free with named coordinate space)
     func moveClip(_ clipID: UUID, toNewStart rawStart: Double, targetTrackID: UUID? = nil) {
         guard let idx = project.sequence.clips.firstIndex(where: { $0.id == clipID }) else { return }
         let clip = project.sequence.clips[idx]
         let destTrackID = targetTrackID ?? clip.trackID
-        guard !(project.sequence.tracks.first(where: { $0.id == destTrackID })?.isLocked ?? false) else { return }
+        guard let destTrack = project.sequence.tracks.first(where: { $0.id == destTrackID }),
+              !destTrack.isLocked else { return }
+
+        // Ensure video/image/graphic clips only drop on video tracks, audio clips only on audio tracks
+        let requiredTrackKind: TrackKind = (clip.kind == .audio) ? .audio : .video
+        guard destTrack.kind == requiredTrackKind else { return }
 
         var newStart = max(0, rawStart)
         if snapEnabled {
-            let snapThreshold = 10.0 / max(10.0, pixelsPerSecond)
+            let snapThreshold = 12.0 / max(10.0, pixelsPerSecond)
             if abs(newStart - currentTime) < snapThreshold {
                 newStart = currentTime
+            } else if abs(newStart) < snapThreshold {
+                newStart = 0
             }
             for other in project.sequence.clips where other.id != clipID {
                 if abs(newStart - other.endTime) < snapThreshold {
@@ -501,34 +600,37 @@ final class EditorStore: ObservableObject {
         project.sequence.clips[idx].trackID = destTrackID
     }
 
+    /// Trim clip start (In-point) relative to an initial snapshot — completely jitter-free!
+    func applyTrimStart(clipID: UUID, initialClip: TimelineClip, deltaSeconds: Double) {
+        guard let idx = project.sequence.clips.firstIndex(where: { $0.id == clipID }) else { return }
+        let maxShift = initialClip.duration - 0.15
+        let minShift = -min(initialClip.startTime, initialClip.sourceStart / max(0.25, initialClip.speed))
+        let clamped = max(minShift, min(maxShift, deltaSeconds))
+
+        var updated = project.sequence.clips[idx]
+        updated.startTime = initialClip.startTime + clamped
+        updated.sourceStart = max(0, initialClip.sourceStart + clamped * initialClip.speed)
+        updated.duration = initialClip.duration - clamped
+        project.sequence.clips[idx] = updated
+    }
+
+    /// Trim clip end (Out-point) relative to an initial snapshot — completely jitter-free!
+    func applyTrimEnd(clipID: UUID, initialClip: TimelineClip, deltaSeconds: Double) {
+        guard let idx = project.sequence.clips.firstIndex(where: { $0.id == clipID }) else { return }
+        var maxDuration = 300.0
+        if let mediaID = initialClip.mediaAssetID,
+           let media = project.mediaAssets.first(where: { $0.id == mediaID }),
+           media.kind == .video || media.kind == .audio {
+            maxDuration = max(0.15, (media.duration - initialClip.sourceStart) / max(0.25, initialClip.speed))
+        }
+        var updated = project.sequence.clips[idx]
+        updated.duration = max(0.15, min(maxDuration, initialClip.duration + deltaSeconds))
+        project.sequence.clips[idx] = updated
+    }
+
     func commitClipEdit(actionName: String) {
         saveAndRebuild(seekTo: currentTime)
         showToast(actionName)
-    }
-
-    func trimClipStart(_ clipID: UUID, deltaSeconds: Double) {
-        guard let idx = project.sequence.clips.firstIndex(where: { $0.id == clipID }) else { return }
-        var clip = project.sequence.clips[idx]
-        let maxShift = clip.duration - 0.2
-        let minShift = -min(clip.startTime, clip.sourceStart / max(0.25, clip.speed))
-        let clamped = max(minShift, min(maxShift, deltaSeconds))
-        clip.startTime += clamped
-        clip.sourceStart = max(0, clip.sourceStart + clamped * clip.speed)
-        clip.duration -= clamped
-        project.sequence.clips[idx] = clip
-    }
-
-    func trimClipEnd(_ clipID: UUID, deltaSeconds: Double) {
-        guard let idx = project.sequence.clips.firstIndex(where: { $0.id == clipID }) else { return }
-        var clip = project.sequence.clips[idx]
-        var maxDuration = 300.0
-        if let mediaID = clip.mediaAssetID,
-           let media = project.mediaAssets.first(where: { $0.id == mediaID }),
-           media.kind == .video || media.kind == .audio {
-            maxDuration = max(0.2, (media.duration - clip.sourceStart) / max(0.25, clip.speed))
-        }
-        clip.duration = max(0.2, min(maxDuration, clip.duration + deltaSeconds))
-        project.sequence.clips[idx] = clip
     }
 
     func updateSelectedClip(_ transform: (inout TimelineClip) -> Void, rebuildNow: Bool = true) {
@@ -537,6 +639,18 @@ final class EditorStore: ObservableObject {
         transform(&project.sequence.clips[idx])
         if rebuildNow {
             saveAndRebuild(seekTo: currentTime)
+        } else {
+            scheduleLiveRebuild()
+        }
+    }
+
+    /// Debounced live preview update (~90ms) so dragging Motion / Lumetri sliders updates the Program Monitor in real time!
+    func scheduleLiveRebuild() {
+        liveRebuildTask?.cancel()
+        liveRebuildTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 90_000_000)
+            guard !Task.isCancelled, let self = self else { return }
+            self.rebuildProgramComposition(seekTo: self.currentTime)
         }
     }
 
@@ -611,6 +725,7 @@ final class EditorStore: ObservableObject {
 
     // MARK: - Program Playback & Composition Rebuild
     func saveAndRebuild(seekTo targetTime: Double? = nil) {
+        liveRebuildTask?.cancel()
         saveProject()
         rebuildProgramComposition(seekTo: targetTime ?? currentTime)
     }
@@ -625,12 +740,21 @@ final class EditorStore: ObservableObject {
             programPlayer.pause()
         }
 
+        if project.sequence.clips.isEmpty {
+            programPlayer.replaceCurrentItem(with: nil)
+            currentTime = 0.0
+            isPlaying = false
+            return
+        }
+
         let built = CompositionBuilder.build(project: project)
         let playerItem = AVPlayerItem(asset: built.composition)
         playerItem.videoComposition = built.videoComposition
         playerItem.audioMix = built.audioMix
 
         programPlayer.replaceCurrentItem(with: playerItem)
+        attachEndObserver(for: playerItem)
+
         let clamped = max(0, min(targetTime, max(0.05, built.totalDuration)))
         currentTime = clamped
         programPlayer.seek(
@@ -643,7 +767,31 @@ final class EditorStore: ObservableObject {
         }
     }
 
+    private func attachEndObserver(for item: AVPlayerItem) {
+        if let existing = endObserver {
+            NotificationCenter.default.removeObserver(existing)
+            endObserver = nil
+        }
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                self.isPlaying = false
+                self.leftMeterLevel = 0
+                self.rightMeterLevel = 0
+            }
+        }
+    }
+
     func toggleProgramPlayback() {
+        guard !project.sequence.clips.isEmpty else {
+            showToast("Add a video to the timeline first")
+            return
+        }
+
         if isPlaying {
             programPlayer.pause()
             isPlaying = false
@@ -654,7 +802,11 @@ final class EditorStore: ObservableObject {
                 sourcePlayer.pause()
                 isSourcePlaying = false
             }
-            if currentTime >= project.sequence.duration - 0.08 {
+            if programPlayer.currentItem == nil {
+                rebuildProgramComposition(seekTo: currentTime)
+            }
+            let trueEnd = max(0.1, project.sequence.actualDuration)
+            if currentTime >= trueEnd - 0.08 {
                 seekProgram(to: 0.0)
             }
             programPlayer.play()
@@ -663,7 +815,8 @@ final class EditorStore: ObservableObject {
     }
 
     func seekProgram(to seconds: Double) {
-        let clamped = max(0, min(seconds, project.sequence.duration))
+        let maxTime = max(project.sequence.actualDuration, 0.1)
+        let clamped = max(0, min(seconds, maxTime))
         currentTime = clamped
         programPlayer.seek(
             to: CMTime(seconds: clamped, preferredTimescale: 600),
@@ -679,12 +832,11 @@ final class EditorStore: ObservableObject {
     }
 
     func exportCurrentFrameSnapshot() {
-        guard let item = programPlayer.currentItem,
-              let asset = item.asset as? AVMutableComposition else {
+        guard let item = programPlayer.currentItem else {
             showToast("No active frame to export")
             return
         }
-        let gen = AVAssetImageGenerator(asset: asset)
+        let gen = AVAssetImageGenerator(asset: item.asset)
         gen.appliesPreferredTrackTransform = true
         gen.requestedTimeToleranceBefore = .zero
         gen.requestedTimeToleranceAfter = .zero
@@ -710,7 +862,8 @@ final class EditorStore: ObservableObject {
                 let sec = CMTimeGetSeconds(time)
                 if sec.isFinite {
                     self.currentTime = sec
-                    if sec >= self.project.sequence.duration - 0.04 {
+                    let trueEnd = max(0.1, self.project.sequence.actualDuration)
+                    if sec >= trueEnd - 0.03 {
                         self.programPlayer.pause()
                         self.isPlaying = false
                         self.leftMeterLevel = 0
@@ -744,7 +897,6 @@ final class EditorStore: ObservableObject {
                     self.rightMeterLevel *= 0.6
                     return
                 }
-                // Check if any active audio-bearing clip is playing at currentTime
                 let hasActiveAudio = self.project.sequence.clips.contains { clip in
                     guard clip.isEnabled && !clip.isMuted else { return false }
                     guard self.currentTime >= clip.startTime && self.currentTime <= clip.endTime else { return false }

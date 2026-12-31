@@ -64,13 +64,15 @@ final class PremiereCompositionInstruction: NSObject, AVVideoCompositionInstruct
 /// Transitions (Cross Dissolve, Dip to Black/White), and Essential Graphics titles.
 final class PremiereVideoCompositor: NSObject, AVVideoCompositing {
     private let renderQueue = DispatchQueue(label: "com.filmcraft.compositor.render", qos: .userInteractive)
+    private let colorSpace: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
     private let ciContext: CIContext = {
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         if let device = MTLCreateSystemDefaultDevice() {
-            return CIContext(mtlDevice: device, options: [.workingColorSpace: CGColorSpaceCreateDeviceRGB()])
+            return CIContext(mtlDevice: device, options: [.workingColorSpace: cs, .outputColorSpace: cs])
         }
-        return CIContext(options: [.workingColorSpace: CGColorSpaceCreateDeviceRGB()])
+        return CIContext(options: [.workingColorSpace: cs, .outputColorSpace: cs])
     }()
-    private let colorSpace = CGColorSpaceCreateDeviceRGB()
+    private var stillImageCache: [URL: CIImage] = [:]
 
     var sourcePixelBufferAttributes: [String: Any]? {
         [
@@ -174,8 +176,21 @@ final class PremiereVideoCompositor: NSObject, AVVideoCompositing {
     }
 
     private func extractImage(for layer: PremiereLayerSpec, request: AVAsynchronousVideoCompositionRequest) -> CIImage? {
-        if let imageURL = layer.imageURL, let uiImg = UIImage(contentsOfFile: imageURL.path), let ci = CIImage(image: uiImg) {
-            return ci
+        if let imageURL = layer.imageURL {
+            if let cached = stillImageCache[imageURL] {
+                return cached
+            }
+            if let uiImg = UIImage(contentsOfFile: imageURL.path), let ci = CIImage(image: uiImg) {
+                let normalized: CIImage
+                if ci.extent.origin != .zero {
+                    normalized = ci.transformed(by: CGAffineTransform(translationX: -ci.extent.origin.x, y: -ci.extent.origin.y))
+                } else {
+                    normalized = ci
+                }
+                stillImageCache[imageURL] = normalized
+                return normalized
+            }
+            return nil
         }
         guard layer.trackID != kCMPersistentTrackID_Invalid,
               let pb = request.sourceFrame(byTrackID: layer.trackID) else {
@@ -184,12 +199,14 @@ final class PremiereVideoCompositor: NSObject, AVVideoCompositing {
 
         var image = CIImage(cvPixelBuffer: pb)
 
-        // Apply AVAssetTrack preferredTransform for iPhone portrait/rotated videos.
-        // CoreImage is Y-up whereas AVFoundation preferredTransform is Y-down,
-        // so convert rotation appropriately.
+        // Apply AVAssetTrack preferredTransform for iPhone portrait/rotated/mirrored videos.
         let t = layer.preferredTransform
         if !t.isIdentity {
             let angle = atan2(t.b, t.a)
+            let det = t.a * t.d - t.b * t.c
+            if det < 0 {
+                image = image.transformed(by: CGAffineTransform(scaleX: -1, y: 1))
+            }
             if abs(angle) > 0.01 {
                 image = image.transformed(by: CGAffineTransform(rotationAngle: -angle))
             }

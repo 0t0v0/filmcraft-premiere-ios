@@ -4,6 +4,7 @@ import SwiftUI
 /// [Pr Badge] [Import | Edit | Export]   [Assembly | Editing | Color | Effects | Audio | Captions]   [Undo | Redo | Save | Quick Export]
 struct TopBarView: View {
     @EnvironmentObject var store: EditorStore
+    @Binding var showLeftDock: Bool
     @Binding var showInspector: Bool
 
     var body: some View {
@@ -83,14 +84,14 @@ struct TopBarView: View {
             }
 
             // Right Action Buttons
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Button {
                     store.undo()
                 } label: {
                     Image(systemName: "arrow.uturn.backward")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(store.undoStack.isEmpty ? PremiereTheme.textMuted : PremiereTheme.textPrimary)
-                        .frame(width: 24, height: 22)
+                        .frame(width: 22, height: 22)
                 }
                 .disabled(store.undoStack.isEmpty)
                 .buttonStyle(.plain)
@@ -101,7 +102,7 @@ struct TopBarView: View {
                     Image(systemName: "arrow.uturn.forward")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(store.redoStack.isEmpty ? PremiereTheme.textMuted : PremiereTheme.textPrimary)
-                        .frame(width: 24, height: 22)
+                        .frame(width: 22, height: 22)
                 }
                 .disabled(store.redoStack.isEmpty)
                 .buttonStyle(.plain)
@@ -109,13 +110,29 @@ struct TopBarView: View {
                 if store.mode == .edit {
                     Button {
                         withAnimation(.easeInOut(duration: 0.18)) {
+                            showLeftDock.toggle()
+                        }
+                    } label: {
+                        Image(systemName: "sidebar.left")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(showLeftDock ? PremiereTheme.premiereBlueLight : PremiereTheme.textSecondary)
+                            .frame(width: 22, height: 22)
+                            .background(
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(showLeftDock ? PremiereTheme.premiereBlue.opacity(0.18) : Color.clear)
+                            )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) {
                             showInspector.toggle()
                         }
                     } label: {
                         Image(systemName: "sidebar.right")
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(showInspector ? PremiereTheme.premiereBlueLight : PremiereTheme.textSecondary)
-                            .frame(width: 24, height: 22)
+                            .frame(width: 22, height: 22)
                             .background(
                                 RoundedRectangle(cornerRadius: 3)
                                     .fill(showInspector ? PremiereTheme.premiereBlue.opacity(0.18) : Color.clear)

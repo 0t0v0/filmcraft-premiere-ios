@@ -144,9 +144,16 @@ struct SequenceModel: Identifiable, Codable, Equatable {
     var clips: [TimelineClip]
     var markers: [TimelineMarker] = []
 
+    var actualDuration: Double {
+        clips.map { $0.endTime }.max() ?? 0.0
+    }
+
     var duration: Double {
-        let maxEnd = clips.map { $0.endTime }.max() ?? 0.0
-        return max(maxEnd, 10.0)
+        max(actualDuration, 0.1)
+    }
+
+    var displayDuration: Double {
+        max(actualDuration + 10.0, 20.0)
     }
 
     var videoTracksDescending: [TimelineTrack] {

@@ -37,14 +37,24 @@ struct ProjectBinView: View {
             }
         }
         .sheet(isPresented: $showPhotosPicker) {
-            MediaPhotosPicker { urls in
-                store.importMedia(from: urls, autoAddToTimeline: store.project.sequence.clips.isEmpty)
-            }
+            MediaPhotosPicker(
+                onStartLoading: { count in
+                    store.beginImporting(count: count)
+                },
+                onPicked: { urls in
+                    store.importMedia(from: urls, autoAddToTimeline: true)
+                }
+            )
         }
         .sheet(isPresented: $showFilesPicker) {
-            MediaDocumentPicker { urls in
-                store.importMedia(from: urls, autoAddToTimeline: store.project.sequence.clips.isEmpty)
-            }
+            MediaDocumentPicker(
+                onStartLoading: { count in
+                    store.beginImporting(count: count)
+                },
+                onPicked: { urls in
+                    store.importMedia(from: urls, autoAddToTimeline: true)
+                }
+            )
         }
     }
 
