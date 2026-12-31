@@ -187,44 +187,10 @@ final class CompositionBuilder {
                         print("Video insert error: \(error)")
                     }
                 }
-
-                // Embedded audio from video clips (if not muted)
-                if mediaItem.hasAudio, !clip.isMuted,
-                   let srcAudioTrack = avAsset.tracks(withMediaType: .audio).first {
-                    let a1Track = sequence.tracks.first { $0.kind == .audio && $0.index == 1 }
-                    let effectiveMuted = (a1Track?.isMuted ?? false) || (anyAudioSolo && !(a1Track?.isSolo ?? false))
-                    if !effectiveMuted,
-                       let compAudioTrack = audioPool.allocateTrack(
-                        in: composition,
-                        startingAt: clip.startTime,
-                        endingAt: clip.startTime + effectiveTimelineDur
-                       ) {
-                        do {
-                            try compAudioTrack.insertTimeRange(sourceRange, of: srcAudioTrack, at: insertAt)
-                            if abs(clip.speed - 1.0) > 0.01 {
-                                let insertedRange = CMTimeRange(start: insertAt, duration: sourceRange.duration)
-                                compAudioTrack.scaleTimeRange(insertedRange, toDuration: targetDuration)
-                            }
-                            let params = audioParamsByTrackID[compAudioTrack.trackID]
-                                ?? AVMutableAudioMixInputParameters(track: compAudioTrack)
-                            let trackLinear = dbToLinear(a1Track?.volumeDB ?? 0.0)
-                            applyAudioKeyframes(
-                                clip: clip,
-                                trackLinear: trackLinear,
-                                effectiveDuration: effectiveTimelineDur,
-                                timescale: timescale,
-                                params: params
-                            )
-                            audioParamsByTrackID[compAudioTrack.trackID] = params
-                        } catch {
-                            print("Embedded audio insert error: \(error)")
-                        }
-                    }
-                }
             }
         }
 
-        // Dedicated Audio tracks (A1, A2, A3)
+        // Dedicated Audio tracks (A1, A2, A3) — handles both linked video-audio clips and standalone audio/voiceover clips
         let audioTracks = sequence.tracks.filter { $0.kind == .audio }
         for track in audioTracks {
             let effectiveMuted = track.isMuted || (anyAudioSolo && !track.isSolo)

@@ -238,8 +238,8 @@ struct EffectControlsView: View {
                             .padding(.horizontal, 8)
                         }
 
-                        // Audio Volume Keyframes
-                        if clip.kind == .video || clip.kind == .audio {
+                        // Audio Volume Keyframes (on Audio Clips, with 1-tap jump from linked Video Clips)
+                        if clip.kind == .audio {
                             sectionHeader(title: "Audio Volume", icon: "speaker.wave.2.fill", expanded: $audioExpanded) {
                                 store.updateSelectedClip {
                                     $0.volume = 1.0
@@ -258,6 +258,29 @@ struct EffectControlsView: View {
                                 )
                                 .padding(.horizontal, 6)
                             }
+                        } else if let linkedAudio = store.linkedPartner(for: clip), linkedAudio.kind == .audio {
+                            Button {
+                                store.selectedClipID = linkedAudio.id
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "waveform")
+                                        .font(.system(size: 10))
+                                        .foregroundColor(PremiereTheme.muteGreen)
+                                    Text("Edit Linked Audio Volume & Keyframes (A1)")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundColor(PremiereTheme.textPrimary)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 9))
+                                        .foregroundColor(PremiereTheme.textSecondary)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
+                                .background(PremiereTheme.headerBackground)
+                                .cornerRadius(3)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.horizontal, 6)
                         }
 
                         Spacer(minLength: 10)

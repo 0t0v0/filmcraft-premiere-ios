@@ -80,16 +80,16 @@ jobs:
           path: FilmCraftPro.ipa
           retention-days: 90
 
-      - name: Publish IPA Releases (v1.0.4 and latest-ipa)
+      - name: Publish IPA Releases (v1.0.5 and latest-ipa)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for TAG in "v1.0.4" "latest-ipa"; do
+          for TAG in "v1.0.5" "latest-ipa"; do
             if gh release view "$TAG" >/dev/null 2>&1; then
               gh release upload "$TAG" FilmCraftPro.ipa --clobber
             else
               gh release create "$TAG" FilmCraftPro.ipa \
                 --title "FilmCraft Pro iOS (.ipa) — $TAG" \
-                --notes "FilmCraft Pro v1.0.4 for iOS: Full Adobe Premiere Pro Keyframe Engine (Stopwatch toggles, Previous/Add/Next diamond controls, Easy Ease/Linear/Hold easing, mini keyframe timeline, 1-tap presets, animated Position/Scale/Rotation/Opacity/Volume/Exposure/Blur in live preview and export)."
+                --notes "FilmCraft Pro v1.0.5 for iOS: Authentic Adobe Premiere Pro separated Video (V1) and Audio (A1) tracks with real waveforms, Linked Selection sync, and 1-tap Unlink."
             fi
           done

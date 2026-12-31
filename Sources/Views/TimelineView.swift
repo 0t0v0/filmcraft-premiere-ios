@@ -196,6 +196,20 @@ struct TimelineView: View {
             }
             .buttonStyle(.plain)
 
+            // Linked Selection Toggle (Authentic Premiere Pro V+A Link Button)
+            Button {
+                store.linkedSelection.toggle()
+                store.showToast(store.linkedSelection ? "Linked Selection ON (V+A)" : "Linked Selection OFF (Edit Independently)")
+            } label: {
+                Image(systemName: "link")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(store.linkedSelection ? PremiereTheme.premiereBlueLight : PremiereTheme.textMuted)
+                    .frame(width: 20, height: 20)
+                    .background(store.linkedSelection ? PremiereTheme.premiereBlue.opacity(0.18) : Color.clear)
+                    .cornerRadius(2)
+            }
+            .buttonStyle(.plain)
+
             // Quick Selected Clip Edit Controls
             if let clip = store.selectedClip {
                 Divider().frame(height: 14).background(PremiereTheme.subtleStroke)
@@ -205,6 +219,13 @@ struct TimelineView: View {
                         // Split at Playhead
                         clipToolbarBtn(icon: "scissors", label: "Split") {
                             store.razorSplitAtPlayhead()
+                        }
+
+                        // Unlink Video & Audio (Premiere Pro Unlink)
+                        if clip.linkedClipID != nil {
+                            clipToolbarBtn(icon: "link.badge.plus", label: "Unlink") {
+                                store.unlinkSelectedClip()
+                            }
                         }
 
                         // Trim Start to Playhead (Q)
@@ -575,15 +596,27 @@ struct TimelineClipBlockView: View {
     @State private var dragInitialClip: TimelineClip? = nil
     @State private var dragInitialTrackIndex: Int? = nil
     @State private var trimInitialClip: TimelineClip? = nil
+    @State private var trimInitialPartner: TimelineClip? = nil
 
     var body: some View {
         let width = max(28, CGFloat(clip.duration * pixelsPerSecond))
         let xOffset = CGFloat(clip.startTime * pixelsPerSecond)
+        let isLinkedHighlight = store.isClipLinkedToSelection(clip.id)
+        let highlighted = isSelected || isLinkedHighlight
+        let isLinked = clip.linkedClipID != nil
 
         ZStack(alignment: .leading) {
             // Clip Body
             VStack(spacing: 0) {
                 HStack(spacing: 3) {
+                    // Authentic Premiere Pro [V] / [A] Tag
+                    Text(clip.kind == .audio ? "A" : "V")
+                        .font(.system(size: 7.5, weight: .heavy, design: .monospaced))
+                        .foregroundColor(highlighted ? .black : .white.opacity(0.95))
+                        .padding(.horizontal, 2.5)
+                        .background(highlighted ? Color.white.opacity(0.7) : Color.black.opacity(0.32))
+                        .cornerRadius(1.5)
+
                     if !clip.lumetri.isDefault || !clip.motion.isDefault {
                         Text("fx")
                             .font(.system(size: 7.5, weight: .bold, design: .serif))
@@ -599,27 +632,33 @@ struct TimelineClipBlockView: View {
                     }
                     Text(clip.name)
                         .font(.system(size: 9, weight: .semibold))
-                        .foregroundColor(isSelected ? .black : .white)
+                        .underline(isLinked, color: highlighted ? .black.opacity(0.6) : .white.opacity(0.7))
+                        .foregroundColor(highlighted ? .black : .white)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     if abs(clip.speed - 1.0) > 0.02 {
                         Text("\(Int(clip.speed * 100))%")
                             .font(.system(size: 7.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(isSelected ? .black.opacity(0.75) : .white.opacity(0.85))
+                            .foregroundColor(highlighted ? .black.opacity(0.75) : .white.opacity(0.85))
                     }
                 }
-                .padding(.horizontal, 5)
+                .padding(.horizontal, 4)
                 .frame(height: 13)
-                .background(isSelected ? Color(hex: 0xD8E6F7) : clip.labelColor.headerColor)
+                .background(highlighted ? Color(hex: 0xD8E6F7) : clip.labelColor.headerColor)
 
                 ZStack(alignment: .leading) {
-                    (isSelected ? clip.labelColor.bodyColor.opacity(0.88) : clip.labelColor.bodyColor)
+                    (highlighted ? clip.labelColor.bodyColor.opacity(0.88) : clip.labelColor.bodyColor)
 
                     if let mediaID = clip.mediaAssetID,
                        clip.kind == .audio,
                        let samples = store.waveforms[mediaID],
                        !samples.isEmpty {
                         WaveformMiniView(samples: samples)
+                    } else if clip.kind == .audio {
+                        // Subtle audio center line while waveform loads
+                        Rectangle()
+                            .fill(Color.white.opacity(0.28))
+                            .frame(height: 1)
                     } else if let mediaID = clip.mediaAssetID,
                               let thumb = store.thumbnails[mediaID] {
                         HStack(spacing: 1) {
@@ -674,7 +713,10 @@ struct TimelineClipBlockView: View {
             .clipShape(RoundedRectangle(cornerRadius: 2))
             .overlay(
                 RoundedRectangle(cornerRadius: 2)
-                    .stroke(isSelected ? Color.white : Color.black.opacity(0.65), lineWidth: isSelected ? 1.8 : 1)
+                    .stroke(
+                        isSelected ? Color.white : (isLinkedHighlight ? PremiereTheme.premiereBlueLight : Color.black.opacity(0.65)),
+                        lineWidth: highlighted ? 1.8 : 1
+                    )
             )
             .contentShape(Rectangle())
             .onTapGesture(coordinateSpace: .local) { location in
@@ -698,17 +740,14 @@ struct TimelineClipBlockView: View {
                         let deltaSec = Double(value.translation.width) / pixelsPerSecond
                         let newStart = baseClip.startTime + deltaSec
 
-                        // Vertical track switching (V3->V2->V1 or A1->A2->A3)
                         var targetTrackID = baseClip.trackID
                         if let baseTrackIdx = dragInitialTrackIndex {
                             let rowShift = Int((value.translation.height / trackHeight).rounded())
                             if rowShift != 0 {
                                 let newIndex: Int
                                 if track.kind == .video {
-                                    // Video tracks are displayed descending (V3 top, V1 bottom)
                                     newIndex = max(1, min(3, baseTrackIdx - rowShift))
                                 } else {
-                                    // Audio tracks are displayed ascending (A1 top, A3 bottom)
                                     newIndex = max(1, min(3, baseTrackIdx + rowShift))
                                 }
                                 if let dest = store.project.sequence.tracks.first(where: { $0.kind == track.kind && $0.index == newIndex }) {
@@ -728,6 +767,15 @@ struct TimelineClipBlockView: View {
                     }
             )
             .contextMenu {
+                if clip.linkedClipID != nil {
+                    Button {
+                        store.selectedClipID = clip.id
+                        store.unlinkSelectedClip()
+                    } label: {
+                        Label("Unlink Video & Audio", systemImage: "link.badge.plus")
+                    }
+                    Divider()
+                }
                 Button {
                     store.selectedClipID = clip.id
                     store.razorSplitAtPlayhead()
@@ -806,18 +854,30 @@ struct TimelineClipBlockView: View {
                     if trimInitialClip == nil {
                         store.recordHistory(isLeft ? "Trim Start \(clip.name)" : "Trim End \(clip.name)")
                         trimInitialClip = clip
+                        trimInitialPartner = store.linkedPartner(for: clip)
                     }
                     guard let base = trimInitialClip else { return }
                     let deltaSec = Double(val.translation.width) / pixelsPerSecond
                     if isLeft {
-                        store.applyTrimStart(clipID: clip.id, initialClip: base, deltaSeconds: deltaSec)
+                        store.applyTrimStart(
+                            clipID: clip.id,
+                            initialClip: base,
+                            initialPartner: trimInitialPartner,
+                            deltaSeconds: deltaSec
+                        )
                     } else {
-                        store.applyTrimEnd(clipID: clip.id, initialClip: base, deltaSeconds: deltaSec)
+                        store.applyTrimEnd(
+                            clipID: clip.id,
+                            initialClip: base,
+                            initialPartner: trimInitialPartner,
+                            deltaSeconds: deltaSec
+                        )
                     }
                 }
                 .onEnded { _ in
                     if trimInitialClip != nil {
                         trimInitialClip = nil
+                        trimInitialPartner = nil
                         store.commitClipEdit(actionName: isLeft ? "Trimmed In" : "Trimmed Out")
                     }
                 }

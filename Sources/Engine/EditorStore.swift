@@ -68,15 +68,68 @@ final class EditorStore: ObservableObject {
         } else {
             self.project = FilmCraftProject()
         }
+        migrateLegacyEmbeddedAudioClips()
         setupPlayerObservers()
         rebuildProgramComposition(seekTo: 0.0)
         loadAllMediaPreviews()
+    }
+
+    /// Upgrade any saved v1.0.x video clip (that had embedded audio) into authentic Premiere separated V1 + linked A1 clips
+    private func migrateLegacyEmbeddedAudioClips() {
+        guard let a1Track = project.sequence.tracks.first(where: { $0.kind == .audio && $0.index == 1 }) else { return }
+        let assetsByID = Dictionary(uniqueKeysWithValues: project.mediaAssets.map { ($0.id, $0) })
+        var didMigrate = false
+
+        let existingVideoClips = project.sequence.clips.filter { $0.kind == .video && $0.linkedClipID == nil }
+        for vClip in existingVideoClips {
+            guard let mid = vClip.mediaAssetID,
+                  let asset = assetsByID[mid],
+                  asset.hasAudio else { continue }
+            let alreadyHasAudio = project.sequence.clips.contains {
+                $0.kind == .audio && $0.mediaAssetID == mid && abs($0.startTime - vClip.startTime) < 0.05
+            }
+            guard !alreadyHasAudio else { continue }
+
+            let aClip = TimelineClip(
+                mediaAssetID: mid,
+                name: vClip.name,
+                kind: .audio,
+                trackID: a1Track.id,
+                startTime: vClip.startTime,
+                sourceStart: vClip.sourceStart,
+                duration: vClip.duration,
+                speed: vClip.speed,
+                volume: vClip.volume,
+                isMuted: vClip.isMuted,
+                isEnabled: vClip.isEnabled,
+                labelColor: .caribbean,
+                linkedClipID: vClip.id
+            )
+            if let vIdx = project.sequence.clips.firstIndex(where: { $0.id == vClip.id }) {
+                project.sequence.clips[vIdx].linkedClipID = aClip.id
+            }
+            project.sequence.clips.append(aClip)
+            didMigrate = true
+        }
+        if didMigrate {
+            saveProject()
+        }
     }
 
     // MARK: - Derived Helpers
     var selectedClip: TimelineClip? {
         guard let id = selectedClipID else { return nil }
         return project.sequence.clips.first { $0.id == id }
+    }
+
+    func linkedPartner(for clip: TimelineClip) -> TimelineClip? {
+        guard linkedSelection, let partnerID = clip.linkedClipID else { return nil }
+        return project.sequence.clips.first { $0.id == partnerID }
+    }
+
+    func isClipLinkedToSelection(_ clipID: UUID) -> Bool {
+        guard linkedSelection, let sel = selectedClip else { return false }
+        return sel.linkedClipID == clipID
     }
 
     var selectedMedia: MediaAssetItem? {
@@ -319,8 +372,8 @@ final class EditorStore: ObservableObject {
             showToast("Select a clip in Project Bin first")
             return
         }
-        let targetTrack: TimelineTrack? = (media.kind == .audio) ? targetedAudioTrack : targetedVideoTrack
-        guard let track = targetTrack else { return }
+        let primaryTrack: TimelineTrack? = (media.kind == .audio) ? targetedAudioTrack : targetedVideoTrack
+        guard let track = primaryTrack else { return }
         guard !track.isLocked else {
             showToast("Track \(track.name) is locked")
             return
@@ -329,53 +382,116 @@ final class EditorStore: ObservableObject {
         let inPt = max(0, min(sourceInTime, max(0, media.duration - 0.1)))
         let outPt = sourceOutTime > inPt + 0.1 ? min(sourceOutTime, media.duration) : media.duration
         let clipDur = max(0.2, outPt - inPt)
+        let shouldAddAudio = (media.kind == .video && media.hasAudio)
+        let audioTrack = shouldAddAudio ? targetedAudioTrack : nil
 
         recordHistory(overwrite ? "Overwrite \(media.name)" : "Insert \(media.name)")
 
         if !overwrite {
             for idx in project.sequence.clips.indices {
-                if project.sequence.clips[idx].trackID == track.id && project.sequence.clips[idx].startTime >= currentTime - 0.01 {
+                let onPrimary = project.sequence.clips[idx].trackID == track.id
+                let onAudio = (audioTrack != nil && project.sequence.clips[idx].trackID == audioTrack!.id && !(audioTrack!.isLocked))
+                if (onPrimary || onAudio) && project.sequence.clips[idx].startTime >= currentTime - 0.01 {
                     project.sequence.clips[idx].startTime += clipDur
                 }
             }
         }
 
-        let newClip = TimelineClip(
+        let insertStart = max(0, currentTime)
+        var newClip = TimelineClip(
             mediaAssetID: media.id,
             name: media.name,
             kind: media.kind,
             trackID: track.id,
-            startTime: max(0, currentTime),
+            startTime: insertStart,
             sourceStart: inPt,
             duration: clipDur,
             labelColor: media.labelColor
         )
-        project.sequence.clips.append(newClip)
-        selectedClipID = newClip.id
-        saveAndRebuild(seekTo: newClip.startTime)
-        showToast(overwrite ? "Overwrote \(media.name) on \(track.name)" : "Inserted \(media.name) on \(track.name)")
+
+        if let aTrack = audioTrack, !aTrack.isLocked {
+            let audioClip = TimelineClip(
+                mediaAssetID: media.id,
+                name: media.name,
+                kind: .audio,
+                trackID: aTrack.id,
+                startTime: insertStart,
+                sourceStart: inPt,
+                duration: clipDur,
+                labelColor: .caribbean,
+                linkedClipID: newClip.id
+            )
+            newClip.linkedClipID = audioClip.id
+            project.sequence.clips.append(newClip)
+            project.sequence.clips.append(audioClip)
+            selectedClipID = newClip.id
+            saveAndRebuild(seekTo: insertStart)
+            showToast("Placed \(media.name) on \(track.name) + \(aTrack.name)")
+        } else {
+            project.sequence.clips.append(newClip)
+            selectedClipID = newClip.id
+            saveAndRebuild(seekTo: insertStart)
+            showToast(overwrite ? "Overwrote \(media.name) on \(track.name)" : "Inserted \(media.name) on \(track.name)")
+        }
     }
 
     @discardableResult
     private func appendMediaToTimelineRaw(_ media: MediaAssetItem) -> Double {
-        let targetTrack: TimelineTrack? = (media.kind == .audio) ? targetedAudioTrack : targetedVideoTrack
-        guard let track = targetTrack else { return currentTime }
+        let primaryTrack: TimelineTrack? = (media.kind == .audio) ? targetedAudioTrack : targetedVideoTrack
+        guard let track = primaryTrack else { return currentTime }
         guard !track.isLocked else {
             showToast("Track \(track.name) is locked")
             return currentTime
         }
 
-        let endOfTrack = project.sequence.clips
+        let endOfPrimary = project.sequence.clips
             .filter { $0.trackID == track.id }
             .map { $0.endTime }
             .max() ?? 0.0
+
+        // Authentic Premiere Pro behavior: videos with audio place Video on V1 and Linked Audio on A1!
+        if media.kind == .video && media.hasAudio, let aTrack = targetedAudioTrack, !aTrack.isLocked {
+            let endOfAudio = project.sequence.clips
+                .filter { $0.trackID == aTrack.id }
+                .map { $0.endTime }
+                .max() ?? 0.0
+            let alignedStart = max(endOfPrimary, endOfAudio)
+            let dur = max(0.5, media.duration)
+
+            var vClip = TimelineClip(
+                mediaAssetID: media.id,
+                name: media.name,
+                kind: .video,
+                trackID: track.id,
+                startTime: alignedStart,
+                sourceStart: 0.0,
+                duration: dur,
+                labelColor: media.labelColor
+            )
+            let aClip = TimelineClip(
+                mediaAssetID: media.id,
+                name: media.name,
+                kind: .audio,
+                trackID: aTrack.id,
+                startTime: alignedStart,
+                sourceStart: 0.0,
+                duration: dur,
+                labelColor: .caribbean,
+                linkedClipID: vClip.id
+            )
+            vClip.linkedClipID = aClip.id
+            project.sequence.clips.append(vClip)
+            project.sequence.clips.append(aClip)
+            selectedClipID = vClip.id
+            return alignedStart
+        }
 
         let clip = TimelineClip(
             mediaAssetID: media.id,
             name: media.name,
             kind: media.kind,
             trackID: track.id,
-            startTime: endOfTrack,
+            startTime: endOfPrimary,
             sourceStart: 0.0,
             duration: max(0.5, media.duration),
             labelColor: media.labelColor
@@ -389,7 +505,24 @@ final class EditorStore: ObservableObject {
         if recordUndo { recordHistory("Add \(media.name)") }
         let start = appendMediaToTimelineRaw(media)
         saveAndRebuild(seekTo: start)
-        showToast("Added \(media.name) to Timeline")
+        showToast(media.kind == .video && media.hasAudio ? "Added \(media.name) (V + A)" : "Added \(media.name) to Timeline")
+    }
+
+    /// Authentic Adobe Premiere Pro "Unlink" — separates Video (V1) and Audio (A1) so each can be edited or deleted independently
+    func unlinkSelectedClip() {
+        guard let id = selectedClipID,
+              let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
+        guard let partnerID = project.sequence.clips[idx].linkedClipID else {
+            showToast("Clip is already unlinked")
+            return
+        }
+        recordHistory("Unlink \(project.sequence.clips[idx].name)")
+        project.sequence.clips[idx].linkedClipID = nil
+        if let pIdx = project.sequence.clips.firstIndex(where: { $0.id == partnerID }) {
+            project.sequence.clips[pIdx].linkedClipID = nil
+        }
+        saveProject()
+        showToast("Unlinked Video & Audio")
     }
 
     func addGraphicTitleAtPlayhead(text: String = "Premiere Pro Title", subtitle: String = "FilmCraft iOS") {
@@ -424,21 +557,7 @@ final class EditorStore: ObservableObject {
         showToast("Added Graphic on \(track.name)")
     }
 
-    func razorSplitClip(_ clipID: UUID, at splitTime: Double) {
-        guard let index = project.sequence.clips.firstIndex(where: { $0.id == clipID }) else { return }
-        let clip = project.sequence.clips[index]
-        guard let track = project.sequence.tracks.first(where: { $0.id == clip.trackID }), !track.isLocked else {
-            showToast("Track is locked")
-            return
-        }
-        let minEdge = 0.12
-        guard splitTime > clip.startTime + minEdge && splitTime < clip.endTime - minEdge else {
-            showToast("Move playhead inside clip to split")
-            return
-        }
-
-        recordHistory("Split \(clip.name)")
-
+    private func splitSingleClip(_ clip: TimelineClip, at splitTime: Double) -> (TimelineClip, TimelineClip) {
         let leftDur = splitTime - clip.startTime
         let rightDur = clip.duration - leftDur
 
@@ -453,7 +572,6 @@ final class EditorStore: ObservableObject {
         rightClip.duration = rightDur
         rightClip.transitionIn = .none
 
-        // Split & remap keyframes cleanly across the cut boundary
         if !clip.keyframeTracks.isEmpty {
             var leftTracks: [String: KeyframeTrack] = [:]
             var rightTracks: [String: KeyframeTrack] = [:]
@@ -475,7 +593,52 @@ final class EditorStore: ObservableObject {
             leftClip.keyframeTracks = leftTracks
             rightClip.keyframeTracks = rightTracks
         }
+        return (leftClip, rightClip)
+    }
 
+    func razorSplitClip(_ clipID: UUID, at splitTime: Double) {
+        guard let index = project.sequence.clips.firstIndex(where: { $0.id == clipID }) else { return }
+        let clip = project.sequence.clips[index]
+        guard let track = project.sequence.tracks.first(where: { $0.id == clip.trackID }), !track.isLocked else {
+            showToast("Track is locked")
+            return
+        }
+        let minEdge = 0.12
+        guard splitTime > clip.startTime + minEdge && splitTime < clip.endTime - minEdge else {
+            showToast("Move playhead inside clip to split")
+            return
+        }
+
+        recordHistory("Split \(clip.name)")
+
+        var (leftClip, rightClip) = splitSingleClip(clip, at: splitTime)
+
+        // If Linked Selection is active and clip has a linked audio/video partner, split BOTH and link each half!
+        if linkedSelection,
+           let partnerID = clip.linkedClipID,
+           let pIdx = project.sequence.clips.firstIndex(where: { $0.id == partnerID }) {
+            let partner = project.sequence.clips[pIdx]
+            let partnerUnlocked = !(project.sequence.tracks.first(where: { $0.id == partner.trackID })?.isLocked ?? false)
+            if partnerUnlocked && splitTime > partner.startTime + minEdge && splitTime < partner.endTime - minEdge {
+                var (leftPartner, rightPartner) = splitSingleClip(partner, at: splitTime)
+                leftClip.linkedClipID = leftPartner.id
+                leftPartner.linkedClipID = leftClip.id
+                rightClip.linkedClipID = rightPartner.id
+                rightPartner.linkedClipID = rightClip.id
+
+                project.sequence.clips[index] = leftClip
+                project.sequence.clips[pIdx] = leftPartner
+                project.sequence.clips.append(rightClip)
+                project.sequence.clips.append(rightPartner)
+                selectedClipID = rightClip.id
+                saveAndRebuild(seekTo: splitTime)
+                showToast("Split V+A at \(TimecodeFormatter.format(seconds: splitTime))")
+                return
+            }
+        }
+
+        // Unlinked or partner not covering split point
+        rightClip.linkedClipID = nil
         project.sequence.clips[index] = leftClip
         project.sequence.clips.insert(rightClip, at: index + 1)
         selectedClipID = rightClip.id
@@ -498,12 +661,18 @@ final class EditorStore: ObservableObject {
             showToast("Move blue playhead over a clip to split")
             return
         }
+        var alreadySplit: Set<UUID> = []
         for c in targets {
+            guard !alreadySplit.contains(c.id) else { continue }
+            alreadySplit.insert(c.id)
+            if linkedSelection, let pid = c.linkedClipID {
+                alreadySplit.insert(pid)
+            }
             razorSplitClip(c.id, at: currentTime)
         }
     }
 
-    /// Premiere Pro "Q" — Trim Selected Clip's Start (In-Point) right to the Playhead
+    /// Premiere Pro "Q" — Trim Selected Clip's Start (In-Point) right to the Playhead (syncs linked V+A)
     func trimSelectedClipStartToPlayhead() {
         guard let id = selectedClipID,
               let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
@@ -517,11 +686,23 @@ final class EditorStore: ObservableObject {
         project.sequence.clips[idx].startTime = currentTime
         project.sequence.clips[idx].sourceStart += delta * clip.speed
         project.sequence.clips[idx].duration -= delta
+
+        if linkedSelection,
+           let pid = clip.linkedClipID,
+           let pIdx = project.sequence.clips.firstIndex(where: { $0.id == pid }) {
+            let p = project.sequence.clips[pIdx]
+            if currentTime > p.startTime + 0.05 && currentTime < p.endTime - 0.15 {
+                let pDelta = currentTime - p.startTime
+                project.sequence.clips[pIdx].startTime = currentTime
+                project.sequence.clips[pIdx].sourceStart += pDelta * p.speed
+                project.sequence.clips[pIdx].duration -= pDelta
+            }
+        }
         saveAndRebuild(seekTo: currentTime)
         showToast("Trimmed start to playhead")
     }
 
-    /// Premiere Pro "W" — Trim Selected Clip's End (Out-Point) right to the Playhead
+    /// Premiere Pro "W" — Trim Selected Clip's End (Out-Point) right to the Playhead (syncs linked V+A)
     func trimSelectedClipEndToPlayhead() {
         guard let id = selectedClipID,
               let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
@@ -532,11 +713,20 @@ final class EditorStore: ObservableObject {
         }
         recordHistory("Trim End \(clip.name)")
         project.sequence.clips[idx].duration = currentTime - clip.startTime
+
+        if linkedSelection,
+           let pid = clip.linkedClipID,
+           let pIdx = project.sequence.clips.firstIndex(where: { $0.id == pid }) {
+            let p = project.sequence.clips[pIdx]
+            if currentTime > p.startTime + 0.15 && currentTime < p.endTime - 0.05 {
+                project.sequence.clips[pIdx].duration = currentTime - p.startTime
+            }
+        }
         saveAndRebuild(seekTo: max(clip.startTime, currentTime - 0.05))
         showToast("Trimmed end to playhead")
     }
 
-    /// Adjust clip speed and automatically recalculate clip duration proportionally
+    /// Adjust clip speed and automatically recalculate clip duration proportionally (syncs linked V+A)
     func setSelectedClipSpeed(_ newSpeed: Double, commit: Bool = false) {
         guard let id = selectedClipID,
               let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
@@ -546,6 +736,17 @@ final class EditorStore: ObservableObject {
         clip.speed = clampedSpeed
         clip.duration = max(0.15, sourceSpan / clampedSpeed)
         project.sequence.clips[idx] = clip
+
+        if linkedSelection,
+           let pid = clip.linkedClipID,
+           let pIdx = project.sequence.clips.firstIndex(where: { $0.id == pid }) {
+            var p = project.sequence.clips[pIdx]
+            let pSpan = max(0.1, p.duration * p.speed)
+            p.speed = clampedSpeed
+            p.duration = max(0.15, pSpan / clampedSpeed)
+            project.sequence.clips[pIdx] = p
+        }
+
         if commit {
             saveAndRebuild(seekTo: min(currentTime, clip.endTime))
         } else {
@@ -563,13 +764,34 @@ final class EditorStore: ObservableObject {
         }
 
         recordHistory(ripple ? "Ripple Delete \(removed.name)" : "Delete \(removed.name)")
-        project.sequence.clips.remove(at: idx)
+
+        var toRemove: [TimelineClip] = [removed]
+        if linkedSelection,
+           let pid = removed.linkedClipID,
+           let partner = project.sequence.clips.first(where: { $0.id == pid }) {
+            let pUnlocked = !(project.sequence.tracks.first(where: { $0.id == partner.trackID })?.isLocked ?? false)
+            if pUnlocked {
+                toRemove.append(partner)
+            }
+        }
+
+        let removeIDs = Set(toRemove.map { $0.id })
+        project.sequence.clips.removeAll { removeIDs.contains($0.id) }
+
+        // Clear any dangling link references
+        for i in project.sequence.clips.indices {
+            if let lid = project.sequence.clips[i].linkedClipID, removeIDs.contains(lid) {
+                project.sequence.clips[i].linkedClipID = nil
+            }
+        }
 
         if ripple {
-            for i in project.sequence.clips.indices {
-                if project.sequence.clips[i].trackID == removed.trackID &&
-                    project.sequence.clips[i].startTime >= removed.endTime - 0.01 {
-                    project.sequence.clips[i].startTime = max(0, project.sequence.clips[i].startTime - removed.duration)
+            for rem in toRemove {
+                for i in project.sequence.clips.indices {
+                    if project.sequence.clips[i].trackID == rem.trackID &&
+                        project.sequence.clips[i].startTime >= rem.endTime - 0.01 {
+                        project.sequence.clips[i].startTime = max(0, project.sequence.clips[i].startTime - rem.duration)
+                    }
                 }
             }
         }
@@ -584,13 +806,26 @@ final class EditorStore: ObservableObject {
         var copy = clip
         copy.id = UUID()
         copy.startTime = clip.endTime
-        project.sequence.clips.append(copy)
+        copy.linkedClipID = nil
+
+        if linkedSelection, let partner = linkedPartner(for: clip) {
+            var partnerCopy = partner
+            partnerCopy.id = UUID()
+            partnerCopy.startTime = partner.endTime
+            partnerCopy.linkedClipID = copy.id
+            copy.linkedClipID = partnerCopy.id
+            project.sequence.clips.append(copy)
+            project.sequence.clips.append(partnerCopy)
+        } else {
+            project.sequence.clips.append(copy)
+        }
+
         selectedClipID = copy.id
         saveAndRebuild(seekTo: copy.startTime)
         showToast("Duplicated \(clip.name)")
     }
 
-    /// Move clip using absolute start time and optional target track ID (jitter-free with named coordinate space)
+    /// Move clip using absolute start time and optional target track ID (syncs linked V+A horizontally!)
     func moveClip(_ clipID: UUID, toNewStart rawStart: Double, targetTrackID: UUID? = nil) {
         guard let idx = project.sequence.clips.firstIndex(where: { $0.id == clipID }) else { return }
         let clip = project.sequence.clips[idx]
@@ -598,7 +833,6 @@ final class EditorStore: ObservableObject {
         guard let destTrack = project.sequence.tracks.first(where: { $0.id == destTrackID }),
               !destTrack.isLocked else { return }
 
-        // Ensure video/image/graphic clips only drop on video tracks, audio clips only on audio tracks
         let requiredTrackKind: TrackKind = (clip.kind == .audio) ? .audio : .video
         guard destTrack.kind == requiredTrackKind else { return }
 
@@ -610,7 +844,7 @@ final class EditorStore: ObservableObject {
             } else if abs(newStart) < snapThreshold {
                 newStart = 0
             }
-            for other in project.sequence.clips where other.id != clipID {
+            for other in project.sequence.clips where other.id != clipID && other.id != clip.linkedClipID {
                 if abs(newStart - other.endTime) < snapThreshold {
                     newStart = other.endTime
                 } else if abs((newStart + clip.duration) - other.startTime) < snapThreshold {
@@ -619,12 +853,27 @@ final class EditorStore: ObservableObject {
             }
         }
 
+        let delta = newStart - clip.startTime
         project.sequence.clips[idx].startTime = newStart
         project.sequence.clips[idx].trackID = destTrackID
+
+        if linkedSelection,
+           let pid = clip.linkedClipID,
+           let pIdx = project.sequence.clips.firstIndex(where: { $0.id == pid }) {
+            let partnerTrackLocked = project.sequence.tracks.first(where: { $0.id == project.sequence.clips[pIdx].trackID })?.isLocked ?? false
+            if !partnerTrackLocked {
+                project.sequence.clips[pIdx].startTime = max(0, project.sequence.clips[pIdx].startTime + delta)
+            }
+        }
     }
 
-    /// Trim clip start (In-point) relative to an initial snapshot — completely jitter-free!
-    func applyTrimStart(clipID: UUID, initialClip: TimelineClip, deltaSeconds: Double) {
+    /// Trim clip start (In-point) relative to an initial snapshot — completely jitter-free & syncs linked V+A!
+    func applyTrimStart(
+        clipID: UUID,
+        initialClip: TimelineClip,
+        initialPartner: TimelineClip? = nil,
+        deltaSeconds: Double
+    ) {
         guard let idx = project.sequence.clips.firstIndex(where: { $0.id == clipID }) else { return }
         let maxShift = initialClip.duration - 0.15
         let minShift = -min(initialClip.startTime, initialClip.sourceStart / max(0.25, initialClip.speed))
@@ -635,10 +884,28 @@ final class EditorStore: ObservableObject {
         updated.sourceStart = max(0, initialClip.sourceStart + clamped * initialClip.speed)
         updated.duration = initialClip.duration - clamped
         project.sequence.clips[idx] = updated
+
+        if linkedSelection,
+           let basePartner = initialPartner,
+           let pIdx = project.sequence.clips.firstIndex(where: { $0.id == basePartner.id }) {
+            let pMax = basePartner.duration - 0.15
+            let pMin = -min(basePartner.startTime, basePartner.sourceStart / max(0.25, basePartner.speed))
+            let pClamped = max(pMin, min(pMax, clamped))
+            var pUpdated = project.sequence.clips[pIdx]
+            pUpdated.startTime = basePartner.startTime + pClamped
+            pUpdated.sourceStart = max(0, basePartner.sourceStart + pClamped * basePartner.speed)
+            pUpdated.duration = basePartner.duration - pClamped
+            project.sequence.clips[pIdx] = pUpdated
+        }
     }
 
-    /// Trim clip end (Out-point) relative to an initial snapshot — completely jitter-free!
-    func applyTrimEnd(clipID: UUID, initialClip: TimelineClip, deltaSeconds: Double) {
+    /// Trim clip end (Out-point) relative to an initial snapshot — completely jitter-free & syncs linked V+A!
+    func applyTrimEnd(
+        clipID: UUID,
+        initialClip: TimelineClip,
+        initialPartner: TimelineClip? = nil,
+        deltaSeconds: Double
+    ) {
         guard let idx = project.sequence.clips.firstIndex(where: { $0.id == clipID }) else { return }
         var maxDuration = 300.0
         if let mediaID = initialClip.mediaAssetID,
@@ -646,9 +913,20 @@ final class EditorStore: ObservableObject {
            media.kind == .video || media.kind == .audio {
             maxDuration = max(0.15, (media.duration - initialClip.sourceStart) / max(0.25, initialClip.speed))
         }
-        var updated = project.sequence.clips[idx]
-        updated.duration = max(0.15, min(maxDuration, initialClip.duration + deltaSeconds))
-        project.sequence.clips[idx] = updated
+        let newDur = max(0.15, min(maxDuration, initialClip.duration + deltaSeconds))
+        let appliedDelta = newDur - initialClip.duration
+        project.sequence.clips[idx].duration = newDur
+
+        if linkedSelection,
+           let basePartner = initialPartner,
+           let pIdx = project.sequence.clips.firstIndex(where: { $0.id == basePartner.id }) {
+            var pMax = 300.0
+            if let mid = basePartner.mediaAssetID,
+               let media = project.mediaAssets.first(where: { $0.id == mid }) {
+                pMax = max(0.15, (media.duration - basePartner.sourceStart) / max(0.25, basePartner.speed))
+            }
+            project.sequence.clips[pIdx].duration = max(0.15, min(pMax, basePartner.duration + appliedDelta))
+        }
     }
 
     func commitClipEdit(actionName: String) {
