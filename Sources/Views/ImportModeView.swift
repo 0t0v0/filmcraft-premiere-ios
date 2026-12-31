@@ -11,32 +11,32 @@ struct ImportModeView: View {
             HStack(spacing: 12) {
                 // Left Source Locations Sidebar (Premiere Pro Import Style)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("LOCATIONS")
+                    Text("مصادر الوسائط")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundColor(PremiereTheme.textMuted)
                         .padding(.top, 8)
 
-                    importSourceRow(title: "iPhone Photo Library", icon: "photo.on.rectangle.angled", color: PremiereTheme.premiereBlue) {
+                    importSourceRow(title: "مكتبة صور الآيفون", icon: "photo.on.rectangle.angled", color: PremiereTheme.premiereBlue) {
                         showPhotosPicker = true
                     }
 
-                    importSourceRow(title: "Files App (MP4, MOV, WAV, MP3)", icon: "folder.fill", color: PremiereTheme.premiereLavender) {
+                    importSourceRow(title: "تطبيق الملفات (MP4, MOV, WAV, MP3)", icon: "folder.fill", color: PremiereTheme.premiereLavender) {
                         showFilesPicker = true
                     }
 
                     Divider().background(PremiereTheme.subtleStroke)
 
-                    Text("STUDIO GENERATORS")
+                    Text("أدوات الاستوديو")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundColor(PremiereTheme.textMuted)
 
-                    importSourceRow(title: "SMPTE HD Color Bars (6s)", icon: "rectangle.split.3x1.fill", color: PremiereTheme.renderYellow) {
+                    importSourceRow(title: "ألوان اختبار HD (6 ثوانٍ)", icon: "rectangle.split.3x1.fill", color: PremiereTheme.renderYellow) {
                         store.createSampleBarsAndTone()
                         store.mode = .edit
                     }
 
-                    importSourceRow(title: "Essential Graphic Title", icon: "textformat", color: Color(hex: 0xB04B79)) {
-                        store.addGraphicTitleAtPlayhead(text: "FilmCraft Pro", subtitle: "Adobe Premiere Pro Interface")
+                    importSourceRow(title: "عنوان جرافيك جديد", icon: "textformat", color: Color(hex: 0xB04B79)) {
+                        store.addGraphicTitleAtPlayhead(text: "فيلم كرافت برو", subtitle: "واجهة بريمير الأصلية")
                         store.mode = .edit
                     }
 
@@ -45,7 +45,7 @@ struct ImportModeView: View {
                     Button {
                         store.mode = .edit
                     } label: {
-                        Text("Return to Edit Workspace")
+                        Text("العودة إلى مساحة التحرير")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
@@ -63,11 +63,11 @@ struct ImportModeView: View {
                 // Right Imported Media Preview Grid
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("Project Media Bin (\(store.project.mediaAssets.count) items)")
+                        Text("وسائط المشروع (\(store.project.mediaAssets.count) عنصر)")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(PremiereTheme.textPrimary)
                         Spacer()
-                        Text("Tap any item to add to Timeline")
+                        Text("اضغط على أي عنصر لإضافته للتايملاين")
                             .font(PremiereTheme.microFont)
                             .foregroundColor(PremiereTheme.textSecondary)
                     }
@@ -79,10 +79,10 @@ struct ImportModeView: View {
                             Image(systemName: "film.stack")
                                 .font(.system(size: 32))
                                 .foregroundColor(PremiereTheme.textMuted)
-                            Text("No media imported yet")
+                            Text("لا توجد وسائط مستوردة بعد")
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundColor(PremiereTheme.textSecondary)
-                            Text("Choose iPhone Photo Library or Files on the left to bring video, photos, or audio into your Premiere sequence.")
+                            Text("اختر مكتبة صور الآيفون أو تطبيق الملفات لإدخال الفيديوهات أو الصور أو الصوتيات إلى مشروعك.")
                                 .font(PremiereTheme.labelFont)
                                 .foregroundColor(PremiereTheme.textMuted)
                                 .multilineTextAlignment(.center)

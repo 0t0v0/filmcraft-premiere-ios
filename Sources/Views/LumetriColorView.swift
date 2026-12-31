@@ -20,28 +20,28 @@ struct LumetriColorView: View {
                         .padding(.top, 6)
 
                     // Basic Correction
-                    lumetriHeader(title: "Basic Correction", expanded: $basicExpanded) {
+                    lumetriHeader(title: "التصحيح الأساسي", expanded: $basicExpanded) {
                         store.updateSelectedClip { $0.lumetri = LumetriGrade() }
-                        store.showToast("Reset Lumetri Color")
+                        store.showToast("تمت إعادة ضبط ألوان Lumetri")
                     }
 
                     if basicExpanded {
                         VStack(spacing: 5) {
                             // Input LUT / Look Preset Picker
                             HStack {
-                                Text("Input LUT")
+                                Text("فلتر LUT")
                                     .font(PremiereTheme.microFont)
                                     .foregroundColor(PremiereTheme.textSecondary)
                                 Spacer()
                                 Menu {
                                     ForEach(FilmLUTPreset.allCases) { preset in
-                                        Button(preset.rawValue) {
+                                        Button(preset.arabicName) {
                                             store.updateSelectedClip { $0.lumetri.lutPreset = preset }
                                         }
                                     }
                                 } label: {
                                     HStack(spacing: 4) {
-                                        Text(clip.lumetri.lutPreset.rawValue)
+                                        Text(clip.lumetri.lutPreset.arabicName)
                                             .font(.system(size: 9.5, weight: .medium))
                                             .foregroundColor(PremiereTheme.textPrimary)
                                             .lineLimit(1)
@@ -56,19 +56,19 @@ struct LumetriColorView: View {
                                 }
                             }
 
-                            lumetriSlider("Temp", value: binding(\.temperature), range: -100...100, unit: "")
-                            lumetriSlider("Tint", value: binding(\.tint), range: -100...100, unit: "")
-                            lumetriSlider("Exposure", value: binding(\.exposure), range: -3.0...3.0, unit: "EV", decimals: 2)
-                            lumetriSlider("Contrast", value: binding(\.contrast), range: -100...100, unit: "")
-                            lumetriSlider("Highlights", value: binding(\.highlights), range: -100...100, unit: "")
-                            lumetriSlider("Shadows", value: binding(\.shadows), range: -100...100, unit: "")
-                            lumetriSlider("Saturation", value: binding(\.saturation), range: 0...200, unit: "%")
+                            lumetriSlider("الحرارة", value: binding(\.temperature), range: -100...100, unit: "")
+                            lumetriSlider("الصبغة", value: binding(\.tint), range: -100...100, unit: "")
+                            lumetriSlider("التعريض", value: binding(\.exposure), range: -3.0...3.0, unit: "EV", decimals: 2)
+                            lumetriSlider("التباين", value: binding(\.contrast), range: -100...100, unit: "")
+                            lumetriSlider("الإبرازات", value: binding(\.highlights), range: -100...100, unit: "")
+                            lumetriSlider("الظلال", value: binding(\.shadows), range: -100...100, unit: "")
+                            lumetriSlider("التشبع", value: binding(\.saturation), range: 0...200, unit: "%")
                         }
                         .padding(.horizontal, 8)
                     }
 
                     // Creative
-                    lumetriHeader(title: "Creative", expanded: $creativeExpanded) {
+                    lumetriHeader(title: "إبداعي", expanded: $creativeExpanded) {
                         store.updateSelectedClip {
                             $0.lumetri.vibrance = 0
                             $0.lumetri.sharpen = 0
@@ -78,20 +78,20 @@ struct LumetriColorView: View {
 
                     if creativeExpanded {
                         VStack(spacing: 5) {
-                            lumetriSlider("Vibrance", value: binding(\.vibrance), range: -100...100, unit: "")
-                            lumetriSlider("Sharpen", value: binding(\.sharpen), range: 0...100, unit: "")
-                            lumetriSlider("Blur", value: binding(\.blur), range: 0...30, unit: "px")
+                            lumetriSlider("الحيوية", value: binding(\.vibrance), range: -100...100, unit: "")
+                            lumetriSlider("الحدة", value: binding(\.sharpen), range: 0...100, unit: "")
+                            lumetriSlider("التمويه", value: binding(\.blur), range: 0...30, unit: "px")
                         }
                         .padding(.horizontal, 8)
                     }
 
                     // Vignette
-                    lumetriHeader(title: "Vignette", expanded: $vignetteExpanded) {
+                    lumetriHeader(title: "التظليل الجانبي", expanded: $vignetteExpanded) {
                         store.updateSelectedClip { $0.lumetri.vignette = 0 }
                     }
 
                     if vignetteExpanded {
-                        lumetriSlider("Amount", value: binding(\.vignette), range: -5.0...5.0, unit: "", decimals: 1)
+                        lumetriSlider("المقدار", value: binding(\.vignette), range: -5.0...5.0, unit: "", decimals: 1)
                             .padding(.horizontal, 8)
                     }
 
@@ -104,10 +104,10 @@ struct LumetriColorView: View {
                 Image(systemName: "paintpalette")
                     .font(.system(size: 18))
                     .foregroundColor(PremiereTheme.textMuted)
-                Text("Lumetri Color")
+                Text("ألوان Lumetri")
                     .font(PremiereTheme.panelTitleFont)
                     .foregroundColor(PremiereTheme.textSecondary)
-                Text("Select a video clip on the timeline to grade")
+                Text("اختر مقطع فيديو من التايملاين لتعديل ألوانه")
                     .font(PremiereTheme.microFont)
                     .foregroundColor(PremiereTheme.textMuted)
                     .multilineTextAlignment(.center)
@@ -141,7 +141,7 @@ struct LumetriColorView: View {
             }
             .buttonStyle(.plain)
             Spacer()
-            Button("Reset", action: onReset)
+            Button("إعادة ضبط", action: onReset)
                 .font(.system(size: 9, weight: .medium))
                 .foregroundColor(PremiereTheme.premiereBlueLight)
                 .buttonStyle(.plain)

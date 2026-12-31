@@ -148,7 +148,7 @@ struct TopBarView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "square.and.arrow.up")
                             .font(.system(size: 10.5, weight: .bold))
-                        Text("Export")
+                        Text("تصدير")
                             .font(.system(size: 10.5, weight: .semibold))
                     }
                     .foregroundColor(.white)

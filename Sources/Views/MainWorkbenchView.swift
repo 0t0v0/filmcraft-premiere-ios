@@ -35,7 +35,7 @@ struct MainWorkbenchView: View {
                         HStack(spacing: 10) {
                             ProgressView()
                                 .progressViewStyle(CircularProgressViewStyle(tint: PremiereTheme.premiereBlueLight))
-                            Text(store.importingLabel.isEmpty ? "Importing media..." : store.importingLabel)
+                            Text(store.importingLabel.isEmpty ? "جاري استيراد الوسائط..." : store.importingLabel)
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundColor(.white)
                         }

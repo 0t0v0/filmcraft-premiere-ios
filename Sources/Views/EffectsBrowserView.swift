@@ -45,20 +45,20 @@ struct EffectsQuickListView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                groupTitle("Video Transitions (In & Out)", icon: "rectangle.on.rectangle.angled")
+                groupTitle("انتقالات الفيديو (دخول وخروج)", icon: "rectangle.on.rectangle.angled")
 
                 ForEach(VideoTransitionType.allCases) { trans in
                     HStack {
-                        Text(trans.rawValue)
+                        Text(trans.arabicName)
                             .font(PremiereTheme.labelFont)
                             .foregroundColor(PremiereTheme.textPrimary)
                         Spacer()
-                        Button("In") {
+                        Button("دخول") {
                             store.updateSelectedClip {
                                 $0.transitionIn = trans
                                 $0.transitionInDuration = 0.5
                             }
-                            store.showToast("Transition In: \(trans.rawValue)")
+                            store.showToast("انتقال الدخول: \(trans.arabicName)")
                         }
                         .font(.system(size: 9, weight: .semibold))
                         .padding(.horizontal, 6)
@@ -68,12 +68,12 @@ struct EffectsQuickListView: View {
                         .cornerRadius(2)
                         .buttonStyle(.plain)
 
-                        Button("Out") {
+                        Button("خروج") {
                             store.updateSelectedClip {
                                 $0.transitionOut = trans
                                 $0.transitionOutDuration = 0.5
                             }
-                            store.showToast("Transition Out: \(trans.rawValue)")
+                            store.showToast("انتقال الخروج: \(trans.arabicName)")
                         }
                         .font(.system(size: 9, weight: .semibold))
                         .padding(.horizontal, 6)
@@ -89,18 +89,18 @@ struct EffectsQuickListView: View {
                     .cornerRadius(3)
                 }
 
-                groupTitle("Film Look & Color Effects", icon: "sparkles")
+                groupTitle("فلاتر الألوان السينمائية", icon: "sparkles")
 
                 ForEach(FilmLUTPreset.allCases) { preset in
                     Button {
                         store.updateSelectedClip { $0.lumetri.lutPreset = preset }
-                        store.showToast("Applied \(preset.rawValue)")
+                        store.showToast("تم تطبيق: \(preset.arabicName)")
                     } label: {
                         HStack {
                             Image(systemName: "wand.and.stars")
                                 .font(.system(size: 10))
                                 .foregroundColor(PremiereTheme.premiereLavender)
-                            Text(preset.rawValue)
+                            Text(preset.arabicName)
                                 .font(PremiereTheme.labelFont)
                                 .foregroundColor(PremiereTheme.textPrimary)
                             Spacer()
@@ -118,16 +118,16 @@ struct EffectsQuickListView: View {
                     .buttonStyle(.plain)
                 }
 
-                groupTitle("Stylize & Blur Presets", icon: "camera.filters")
+                groupTitle("مؤثرات سريعة", icon: "camera.filters")
 
                 HStack(spacing: 6) {
-                    quickEffectBtn("Gaussian Blur") {
+                    quickEffectBtn("تمويه ضبابي") {
                         store.updateSelectedClip { $0.lumetri.blur = ($0.lumetri.blur > 0 ? 0 : 8.0) }
                     }
-                    quickEffectBtn("Crisp Sharpen") {
+                    quickEffectBtn("حدة واضحة") {
                         store.updateSelectedClip { $0.lumetri.sharpen = ($0.lumetri.sharpen > 0 ? 0 : 55.0) }
                     }
-                    quickEffectBtn("Cinema Vignette") {
+                    quickEffectBtn("إطار سينمائي") {
                         store.updateSelectedClip { $0.lumetri.vignette = ($0.lumetri.vignette != 0 ? 0 : 2.2) }
                     }
                 }
@@ -170,19 +170,19 @@ struct EssentialSoundView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Assign Audio Type")
+                Text("تحديد نوع الصوت")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundColor(PremiereTheme.textSecondary)
 
                 HStack(spacing: 5) {
-                    audioPresetButton("Dialogue", icon: "mic.fill", gain: 1.25)
-                    audioPresetButton("Music", icon: "music.note", gain: 0.45)
-                    audioPresetButton("SFX", icon: "bolt.fill", gain: 0.90)
+                    audioPresetButton("حوار", icon: "mic.fill", gain: 1.25)
+                    audioPresetButton("موسيقى", icon: "music.note", gain: 0.45)
+                    audioPresetButton("مؤثرات", icon: "bolt.fill", gain: 0.90)
                 }
 
                 Divider().background(PremiereTheme.subtleStroke)
 
-                Text("Audio Track Mixer")
+                Text("مازج مسارات الصوت")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundColor(PremiereTheme.textSecondary)
 
@@ -218,7 +218,7 @@ struct EssentialSoundView: View {
     private func audioPresetButton(_ title: String, icon: String, gain: Double) -> some View {
         Button {
             store.updateSelectedClip { $0.volume = gain }
-            store.showToast("Audio Preset: \(title) (\(Int(gain * 100))%)")
+            store.showToast("نمط الصوت: \(title) (\(Int(gain * 100))%)")
         } label: {
             VStack(spacing: 4) {
                 Image(systemName: icon)
@@ -248,9 +248,9 @@ struct EssentialGraphicsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 Button {
-                    store.addGraphicTitleAtPlayhead(text: "Premiere Pro Title", subtitle: "Created in FilmCraft iOS")
+                    store.addGraphicTitleAtPlayhead(text: "عنوان بريمير", subtitle: "فيلم كرافت برو")
                 } label: {
-                    Label("New Title / Lower Third at Playhead", systemImage: "plus.rectangle.on.rectangle")
+                    Label("عنوان جديد عند مؤشر التشغيل", systemImage: "plus.rectangle.on.rectangle")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
@@ -262,16 +262,16 @@ struct EssentialGraphicsView: View {
 
                 if let clip = store.selectedClip, clip.kind == .graphic, let style = clip.graphic {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Main Title Text")
+                        Text("نص العنوان الرئيسي")
                             .font(PremiereTheme.microFont)
                             .foregroundColor(PremiereTheme.textSecondary)
 
-                        TextField("Title", text: Binding(
+                        TextField("اكتب العنوان هنا", text: Binding(
                             get: { style.text },
                             set: { txt in
                                 store.updateSelectedClip {
                                     $0.graphic?.text = txt
-                                    $0.name = txt.isEmpty ? "Graphic" : txt
+                                    $0.name = txt.isEmpty ? "نص" : txt
                                 }
                             }
                         ))
@@ -281,11 +281,11 @@ struct EssentialGraphicsView: View {
                         .background(PremiereTheme.headerBackground)
                         .cornerRadius(3)
 
-                        Text("Subtitle / Lower Third")
+                        Text("العنوان الفرعي (اختياري)")
                             .font(PremiereTheme.microFont)
                             .foregroundColor(PremiereTheme.textSecondary)
 
-                        TextField("Subtitle (optional)", text: Binding(
+                        TextField("نص فرعي اختياري", text: Binding(
                             get: { style.subtitle },
                             set: { sub in
                                 store.updateSelectedClip { $0.graphic?.subtitle = sub }
@@ -298,7 +298,7 @@ struct EssentialGraphicsView: View {
                         .cornerRadius(3)
 
                         HStack {
-                            Text("Font Size")
+                            Text("حجم الخط")
                                 .font(PremiereTheme.microFont)
                                 .foregroundColor(PremiereTheme.textSecondary)
                             Slider(
@@ -317,7 +317,7 @@ struct EssentialGraphicsView: View {
                         }
 
                         HStack {
-                            Text("Vertical Pos")
+                            Text("الموضع العمودي")
                                 .font(PremiereTheme.microFont)
                                 .foregroundColor(PremiereTheme.textSecondary)
                             Slider(
@@ -336,7 +336,7 @@ struct EssentialGraphicsView: View {
                         }
 
                         HStack {
-                            Text("Box Opacity")
+                            Text("شفافية الخلفية")
                                 .font(PremiereTheme.microFont)
                                 .foregroundColor(PremiereTheme.textSecondary)
                             Slider(
@@ -358,7 +358,7 @@ struct EssentialGraphicsView: View {
                     .background(PremiereTheme.panelElevated.opacity(0.45))
                     .cornerRadius(4)
                 } else {
-                    Text("Tap the button above or choose Type Tool (T) to add a graphic title clip onto V2, then select it to customize text & lower-third styling.")
+                    Text("اضغط الزر أعلاه أو أداة النص (T) لإضافة عنوان على المسار V2 ثم حدده لتعديل الخط والخلفية والموضع.")
                         .font(PremiereTheme.microFont)
                         .foregroundColor(PremiereTheme.textMuted)
                 }

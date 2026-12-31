@@ -22,9 +22,9 @@ struct MediaAssetItem: Identifiable, Codable, Equatable {
     var createdAt: Date = Date()
 
     var resolutionLabel: String {
-        if kind == .audio { return "48 kHz Audio" }
-        if kind == .graphic { return "Essential Graphic" }
-        return "\(Int(width))×\(Int(height)) • \(Int(fps.rounded()))fps"
+        if kind == .audio { return "صوت 48 kHz" }
+        if kind == .graphic { return "عنوان جرافيك" }
+        return "\(Int(width))×\(Int(height)) • \(Int(fps.rounded())) إطار"
     }
 }
 
@@ -65,7 +65,7 @@ struct LumetriGrade: Codable, Equatable {
 }
 
 struct GraphicStyle: Codable, Equatable {
-    var text: String = "Premiere Title"
+    var text: String = "عنوان بريمير"
     var subtitle: String = ""
     var fontSize: Double = 64.0
     var textColorHex: UInt32 = 0xFFFFFF
@@ -91,14 +91,14 @@ enum KeyframeProperty: String, CaseIterable, Codable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .positionX: return "Position X"
-        case .positionY: return "Position Y"
-        case .scale: return "Scale"
-        case .rotation: return "Rotation"
-        case .opacity: return "Opacity"
-        case .volume: return "Volume"
-        case .exposure: return "Exposure"
-        case .blur: return "Blur"
+        case .positionX: return "الموضع س"
+        case .positionY: return "الموضع ص"
+        case .scale: return "الحجم"
+        case .rotation: return "الدوران"
+        case .opacity: return "الشفافية"
+        case .volume: return "مستوى الصوت"
+        case .exposure: return "التعريض"
+        case .blur: return "التمويه"
         }
     }
 }
@@ -111,6 +111,16 @@ enum KeyframeInterpolation: String, CaseIterable, Codable, Identifiable {
     case hold = "Hold"
 
     var id: String { rawValue }
+
+    var arabicName: String {
+        switch self {
+        case .linear: return "خطي"
+        case .easeInOut: return "ناعم"
+        case .easeIn: return "دخول ناعم"
+        case .easeOut: return "خروج ناعم"
+        case .hold: return "ثابت"
+        }
+    }
 
     func ease(_ t: Double) -> Double {
         let x = max(0.0, min(1.0, t))
@@ -372,7 +382,7 @@ struct TimelineMarker: Identifiable, Codable, Equatable {
 
 struct SequenceModel: Identifiable, Codable, Equatable {
     var id: UUID = UUID()
-    var name: String = "Sequence 01"
+    var name: String = "التسلسل 01"
     var width: Double = 1920
     var height: Double = 1080
     var fps: Double = 30.0
@@ -409,13 +419,13 @@ struct SequenceModel: Identifiable, Codable, Equatable {
             TimelineTrack(name: "A2", kind: .audio, index: 2, isTargeted: false),
             TimelineTrack(name: "A3", kind: .audio, index: 3, isTargeted: false)
         ]
-        return SequenceModel(name: "Sequence 01", tracks: tracks, clips: [], markers: [])
+        return SequenceModel(name: "التسلسل 01", tracks: tracks, clips: [], markers: [])
     }
 }
 
 struct FilmCraftProject: Identifiable, Codable, Equatable {
     var id: UUID = UUID()
-    var name: String = "FilmCraft Premiere Project"
+    var name: String = "مشروع فيلم كرافت بريمير"
     var mediaAssets: [MediaAssetItem] = []
     var sequence: SequenceModel = SequenceModel.makeDefault()
     var updatedAt: Date = Date()

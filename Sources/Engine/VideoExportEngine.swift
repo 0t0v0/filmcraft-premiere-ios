@@ -23,7 +23,7 @@ final class VideoExportEngine: ObservableObject {
     ) {
         guard !isExporting else { return }
         guard !project.sequence.clips.isEmpty else {
-            errorMessage = "Timeline is empty. Add at least one clip before exporting."
+            errorMessage = "التايملاين فارغ. أضف مقطعاً واحداً على الأقل قبل التصدير."
             return
         }
 
@@ -32,7 +32,7 @@ final class VideoExportEngine: ObservableObject {
         errorMessage = nil
         exportedFileURL = nil
         savedToPhotosSuccess = false
-        statusMessage = "Preparing sequence & GPU compositor..."
+        statusMessage = "جاري تجهيز التسلسل ومعالج الرسوميات..."
 
         let built = CompositionBuilder.build(
             project: project,
@@ -50,7 +50,7 @@ final class VideoExportEngine: ObservableObject {
 
         guard let session = AVAssetExportSession(asset: built.composition, presetName: exportPresetName) else {
             isExporting = false
-            errorMessage = "Could not initialize AVAssetExportSession on this device."
+            errorMessage = "تعذر تهيئة محرك التصدير على هذا الجهاز."
             return
         }
 
@@ -72,7 +72,7 @@ final class VideoExportEngine: ObservableObject {
         session.audioMix = built.audioMix
 
         self.exportSession = session
-        statusMessage = "Encoding \(Int(preset.resolution.width))×\(Int(preset.resolution.height)) @ \(Int(fps))fps..."
+        statusMessage = "جاري التصدير بدقة \(Int(preset.resolution.width))×\(Int(preset.resolution.height)) • \(Int(fps)) إطار..."
 
         progressTimer?.invalidate()
         progressTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
@@ -93,12 +93,12 @@ final class VideoExportEngine: ObservableObject {
                 case .completed:
                     self.progress = 1.0
                     self.exportedFileURL = outURL
-                    self.statusMessage = "Export complete!"
+                    self.statusMessage = "اكتمل التصدير بنجاح!"
                 case .cancelled:
-                    self.statusMessage = "Export cancelled."
+                    self.statusMessage = "تم إلغاء التصدير."
                 default:
-                    self.errorMessage = session.error?.localizedDescription ?? "Unknown export failure."
-                    self.statusMessage = "Export failed."
+                    self.errorMessage = session.error?.localizedDescription ?? "حدث خطأ غير معروف أثناء التصدير."
+                    self.statusMessage = "فشل التصدير."
                 }
             }
         }
@@ -109,7 +109,7 @@ final class VideoExportEngine: ObservableObject {
         progressTimer?.invalidate()
         progressTimer = nil
         isExporting = false
-        statusMessage = "Cancelled"
+        statusMessage = "تم الإلغاء"
     }
 
     func saveToPhotoLibrary() {
@@ -117,7 +117,7 @@ final class VideoExportEngine: ObservableObject {
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
             guard status == .authorized || status == .limited else {
                 Task { @MainActor in
-                    self.errorMessage = "Photo Library permission denied. Enable it in iOS Settings."
+                    self.errorMessage = "يرجى السماح بالوصول إلى الصور من إعدادات الآيفون."
                 }
                 return
             }
@@ -127,9 +127,9 @@ final class VideoExportEngine: ObservableObject {
                 Task { @MainActor in
                     if success {
                         self.savedToPhotosSuccess = true
-                        self.statusMessage = "Saved to iPhone Photos!"
+                        self.statusMessage = "تم الحفظ في ألبوم صور الآيفون!"
                     } else {
-                        self.errorMessage = err?.localizedDescription ?? "Failed to save video to Photos."
+                        self.errorMessage = err?.localizedDescription ?? "تعذر حفظ الفيديو في الصور."
                     }
                 }
             }

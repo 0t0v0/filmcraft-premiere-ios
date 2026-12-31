@@ -13,7 +13,7 @@ struct ProgramMonitorView: View {
         ) {
             HStack(spacing: 6) {
                 PremiereTabItem(
-                    title: "Program: \(store.project.sequence.name)",
+                    title: "البرنامج: \(store.project.sequence.name)",
                     isActive: true
                 ) {
                     store.focusedPanel = .program
@@ -22,7 +22,7 @@ struct ProgramMonitorView: View {
 
                 // Zoom selector
                 Menu {
-                    ForEach(["Fit", "50%", "100%", "150%"], id: \.self) { z in
+                    ForEach(["ملاءمة", "50%", "100%", "150%"], id: \.self) { z in
                         Button(z) { store.programZoomLabel = z }
                     }
                 } label: {
@@ -66,10 +66,10 @@ struct ProgramMonitorView: View {
                                     .font(.system(size: 15, weight: .bold))
                                     .foregroundColor(PremiereTheme.premiereLavender)
                             }
-                            Text("Drop media into Sequence 01")
+                            Text("أضف وسائط إلى التسلسل 01")
                                 .font(PremiereTheme.labelFont)
                                 .foregroundColor(PremiereTheme.textSecondary)
-                            Text("Import from Photos/Files or generate SMPTE Bars")
+                            Text("استورد من الصور أو الملفات أو أنشئ ألوان اختبار")
                                 .font(PremiereTheme.microFont)
                                 .foregroundColor(PremiereTheme.textMuted)
                         }

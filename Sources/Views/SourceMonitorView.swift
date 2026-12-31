@@ -38,13 +38,13 @@ struct TopLeftDockView: View {
         switch tab {
         case .sourceMonitor:
             if let m = store.selectedMedia {
-                return "Source: \(m.name)"
+                return "المصدر: \(m.name)"
             }
-            return "Source: (No Clips)"
+            return "المصدر: (فارغ)"
         case .effectControls:
-            return "Effect Controls"
+            return "التحكم بالمؤثرات"
         case .audioClipMixer:
-            return "Audio Mixer"
+            return "مازج الصوت"
         }
     }
 }
@@ -80,7 +80,7 @@ struct SourceMonitorContentView: View {
                         Image(systemName: "film")
                             .font(.system(size: 20))
                             .foregroundColor(PremiereTheme.textMuted)
-                        Text("Tap a clip in Project Bin")
+                        Text("اضغط على مقطع في صندوق المشروع")
                             .font(PremiereTheme.microFont)
                             .foregroundColor(PremiereTheme.textMuted)
                     }
@@ -161,7 +161,7 @@ struct SourceMonitorContentView: View {
                             HStack(spacing: 2) {
                                 Image(systemName: "arrow.down.to.line")
                                     .font(.system(size: 9.5, weight: .bold))
-                                Text("Ins")
+                                Text("إدراج")
                                     .font(.system(size: 9, weight: .semibold))
                             }
                             .foregroundColor(PremiereTheme.textPrimary)
@@ -179,7 +179,7 @@ struct SourceMonitorContentView: View {
                             HStack(spacing: 2) {
                                 Image(systemName: "arrow.down.square")
                                     .font(.system(size: 9.5, weight: .bold))
-                                Text("Ovr")
+                                Text("استبدال")
                                     .font(.system(size: 9, weight: .semibold))
                             }
                             .foregroundColor(.white)

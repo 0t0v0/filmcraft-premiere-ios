@@ -199,7 +199,7 @@ final class MediaManager {
         }
 
         return MediaAssetItem(
-            name: "SMPTE HD Color Bars",
+            name: "ألوان اختبار HD",
             relativePath: filename,
             kind: .video,
             duration: duration,

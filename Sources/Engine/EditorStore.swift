@@ -32,7 +32,7 @@ final class EditorStore: ObservableObject {
     @Published var snapEnabled: Bool = true
     @Published var linkedSelection: Bool = true
     @Published var showSafeMargins: Bool = false
-    @Published var programZoomLabel: String = "Fit"
+    @Published var programZoomLabel: String = "ملاءمة"
 
     // MARK: - Meters, Loading & Status
     @Published var leftMeterLevel: Double = 0.0
@@ -63,7 +63,13 @@ final class EditorStore: ObservableObject {
     private var isRebuildingComposition = false
 
     init() {
-        if let saved = MediaManager.shared.loadProject() {
+        if var saved = MediaManager.shared.loadProject() {
+            if saved.name == "FilmCraft Premiere Project" {
+                saved.name = "مشروع فيلم كرافت بريمير"
+            }
+            if saved.sequence.name == "Sequence 01" {
+                saved.sequence.name = "التسلسل 01"
+            }
             self.project = saved
         } else {
             self.project = FilmCraftProject()
@@ -188,7 +194,7 @@ final class EditorStore: ObservableObject {
         redoStack.append(HistoryEntry(actionName: last.actionName, timestamp: Date(), snapshot: project))
         project = last.snapshot
         saveAndRebuild()
-        showToast("Undo: \(last.actionName)")
+        showToast("تراجع: \(last.actionName)")
     }
 
     func redo() {
@@ -196,7 +202,7 @@ final class EditorStore: ObservableObject {
         undoStack.append(HistoryEntry(actionName: next.actionName, timestamp: Date(), snapshot: project))
         project = next.snapshot
         saveAndRebuild()
-        showToast("Redo: \(next.actionName)")
+        showToast("إعادة: \(next.actionName)")
     }
 
     func saveProject() {
@@ -216,7 +222,7 @@ final class EditorStore: ObservableObject {
 
     func beginImporting(count: Int) {
         isImporting = true
-        importingLabel = count == 1 ? "Importing video..." : "Importing \(count) items..."
+        importingLabel = count == 1 ? "جاري استيراد الفيديو..." : "جاري استيراد \(count) عناصر..."
     }
 
     // MARK: - Media Import & Generators
@@ -224,12 +230,12 @@ final class EditorStore: ObservableObject {
         if urls.isEmpty {
             isImporting = false
             importingLabel = ""
-            showToast("Could not load selected media")
+            showToast("تعذر تحميل الوسائط المختارة")
             return
         }
 
         isImporting = true
-        importingLabel = urls.count == 1 ? "Adding to timeline..." : "Adding \(urls.count) items..."
+        importingLabel = urls.count == 1 ? "جاري الإضافة للتايملاين..." : "جاري إضافة \(urls.count) عناصر..."
 
         Task {
             var addedCount = 0
@@ -238,7 +244,7 @@ final class EditorStore: ObservableObject {
             for url in urls {
                 do {
                     let item = try await MediaManager.shared.importMediaFile(from: url)
-                    self.recordHistory("Import \(item.name)")
+                    self.recordHistory("استيراد \(item.name)")
                     self.project.mediaAssets.append(item)
                     self.loadPreview(for: item)
                     self.selectMediaForSourceMonitor(item)
@@ -251,7 +257,7 @@ final class EditorStore: ObservableObject {
                     }
                     addedCount += 1
                 } catch {
-                    self.showToast("Import error: \(error.localizedDescription)")
+                    self.showToast("خطأ بالاستيراد: \(error.localizedDescription)")
                 }
             }
 
@@ -261,10 +267,10 @@ final class EditorStore: ObservableObject {
             if addedCount > 0 {
                 if autoAddToTimeline {
                     self.saveAndRebuild(seekTo: firstAddedStart ?? self.currentTime)
-                    self.showToast("Added \(addedCount) clip(s) to Timeline")
+                    self.showToast("تمت إضافة \(addedCount) مقطع للتايملاين")
                 } else {
                     self.saveProject()
-                    self.showToast("Imported \(addedCount) item(s) to Project Bin")
+                    self.showToast("تم استيراد \(addedCount) عنصر للمشروع")
                 }
             }
         }
@@ -272,11 +278,11 @@ final class EditorStore: ObservableObject {
 
     func createSampleBarsAndTone() {
         isImporting = true
-        importingLabel = "Generating SMPTE HD Bars..."
+        importingLabel = "جاري إنشاء ألوان الاختبار..."
         Task {
             do {
                 let item = try await MediaManager.shared.generateSMPTEColorBarsClip(duration: 6.0)
-                recordHistory("Generate SMPTE Bars")
+                recordHistory("إنشاء ألوان اختبار")
                 project.mediaAssets.append(item)
                 loadPreview(for: item)
                 selectMediaForSourceMonitor(item)
@@ -284,11 +290,11 @@ final class EditorStore: ObservableObject {
                 isImporting = false
                 importingLabel = ""
                 saveAndRebuild(seekTo: start)
-                showToast("Added SMPTE HD Color Bars")
+                showToast("تمت إضافة ألوان الاختبار للتايملاين")
             } catch {
                 isImporting = false
                 importingLabel = ""
-                showToast("Generator failed: \(error.localizedDescription)")
+                showToast("تعذر الإنشاء: \(error.localizedDescription)")
             }
         }
     }
@@ -358,24 +364,24 @@ final class EditorStore: ObservableObject {
         if sourceOutTime <= sourceInTime + 0.1 {
             sourceOutTime = selectedMedia?.duration ?? sourceInTime + 1.0
         }
-        showToast("Mark In: \(TimecodeFormatter.format(seconds: sourceInTime))")
+        showToast("نقطة البداية: \(TimecodeFormatter.format(seconds: sourceInTime))")
     }
 
     func markSourceOut() {
         sourceOutTime = max(sourceInTime + 0.1, sourceCurrentTime)
-        showToast("Mark Out: \(TimecodeFormatter.format(seconds: sourceOutTime))")
+        showToast("نقطة النهاية: \(TimecodeFormatter.format(seconds: sourceOutTime))")
     }
 
     // MARK: - Timeline Clip Operations
     func insertFromSourceMonitor(overwrite: Bool) {
         guard let media = selectedMedia else {
-            showToast("Select a clip in Project Bin first")
+            showToast("اختر مقطعاً من صندوق المشروع أولاً")
             return
         }
         let primaryTrack: TimelineTrack? = (media.kind == .audio) ? targetedAudioTrack : targetedVideoTrack
         guard let track = primaryTrack else { return }
         guard !track.isLocked else {
-            showToast("Track \(track.name) is locked")
+            showToast("المسار \(track.name) مقفل")
             return
         }
 
@@ -385,7 +391,7 @@ final class EditorStore: ObservableObject {
         let shouldAddAudio = (media.kind == .video && media.hasAudio)
         let audioTrack = shouldAddAudio ? targetedAudioTrack : nil
 
-        recordHistory(overwrite ? "Overwrite \(media.name)" : "Insert \(media.name)")
+        recordHistory(overwrite ? "استبدال \(media.name)" : "إدراج \(media.name)")
 
         if !overwrite {
             for idx in project.sequence.clips.indices {
@@ -426,12 +432,12 @@ final class EditorStore: ObservableObject {
             project.sequence.clips.append(audioClip)
             selectedClipID = newClip.id
             saveAndRebuild(seekTo: insertStart)
-            showToast("Placed \(media.name) on \(track.name) + \(aTrack.name)")
+            showToast("تمت إضافة \(media.name) على \(track.name) + \(aTrack.name)")
         } else {
             project.sequence.clips.append(newClip)
             selectedClipID = newClip.id
             saveAndRebuild(seekTo: insertStart)
-            showToast(overwrite ? "Overwrote \(media.name) on \(track.name)" : "Inserted \(media.name) on \(track.name)")
+            showToast(overwrite ? "تم استبدال \(media.name) على \(track.name)" : "تم إدراج \(media.name) على \(track.name)")
         }
     }
 
@@ -440,7 +446,7 @@ final class EditorStore: ObservableObject {
         let primaryTrack: TimelineTrack? = (media.kind == .audio) ? targetedAudioTrack : targetedVideoTrack
         guard let track = primaryTrack else { return currentTime }
         guard !track.isLocked else {
-            showToast("Track \(track.name) is locked")
+            showToast("المسار \(track.name) مقفل")
             return currentTime
         }
 
@@ -502,10 +508,10 @@ final class EditorStore: ObservableObject {
     }
 
     func appendMediaToTimeline(_ media: MediaAssetItem, recordUndo: Bool = true) {
-        if recordUndo { recordHistory("Add \(media.name)") }
+        if recordUndo { recordHistory("إضافة \(media.name)") }
         let start = appendMediaToTimelineRaw(media)
         saveAndRebuild(seekTo: start)
-        showToast(media.kind == .video && media.hasAudio ? "Added \(media.name) (V + A)" : "Added \(media.name) to Timeline")
+        showToast(media.kind == .video && media.hasAudio ? "تمت إضافة \(media.name) (فيديو + صوت)" : "تمت إضافة \(media.name) للتايملاين")
     }
 
     /// Authentic Adobe Premiere Pro "Unlink" — separates Video (V1) and Audio (A1) so each can be edited or deleted independently
@@ -513,28 +519,28 @@ final class EditorStore: ObservableObject {
         guard let id = selectedClipID,
               let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
         guard let partnerID = project.sequence.clips[idx].linkedClipID else {
-            showToast("Clip is already unlinked")
+            showToast("المقطع مفصول بالفعل")
             return
         }
-        recordHistory("Unlink \(project.sequence.clips[idx].name)")
+        recordHistory("فك ربط \(project.sequence.clips[idx].name)")
         project.sequence.clips[idx].linkedClipID = nil
         if let pIdx = project.sequence.clips.firstIndex(where: { $0.id == partnerID }) {
             project.sequence.clips[pIdx].linkedClipID = nil
         }
         saveProject()
-        showToast("Unlinked Video & Audio")
+        showToast("تم فك ربط الفيديو عن الصوت")
     }
 
-    func addGraphicTitleAtPlayhead(text: String = "Premiere Pro Title", subtitle: String = "FilmCraft iOS") {
+    func addGraphicTitleAtPlayhead(text: String = "عنوان بريمير", subtitle: String = "فيلم كرافت") {
         let graphicTrack = project.sequence.tracks.first { $0.kind == .video && $0.index == 2 }
             ?? targetedVideoTrack
         guard let track = graphicTrack else { return }
         guard !track.isLocked else {
-            showToast("Track \(track.name) is locked")
+            showToast("المسار \(track.name) مقفل")
             return
         }
 
-        recordHistory("Add Graphic Title")
+        recordHistory("إضافة عنوان نصي")
         let clip = TimelineClip(
             mediaAssetID: nil,
             name: text,
@@ -554,7 +560,7 @@ final class EditorStore: ObservableObject {
         selectedClipID = clip.id
         rightInspectorTab = .graphics
         saveAndRebuild(seekTo: clip.startTime)
-        showToast("Added Graphic on \(track.name)")
+        showToast("تمت إضافة عنوان نصي على \(track.name)")
     }
 
     private func splitSingleClip(_ clip: TimelineClip, at splitTime: Double) -> (TimelineClip, TimelineClip) {
@@ -600,16 +606,16 @@ final class EditorStore: ObservableObject {
         guard let index = project.sequence.clips.firstIndex(where: { $0.id == clipID }) else { return }
         let clip = project.sequence.clips[index]
         guard let track = project.sequence.tracks.first(where: { $0.id == clip.trackID }), !track.isLocked else {
-            showToast("Track is locked")
+            showToast("المسار مقفل")
             return
         }
         let minEdge = 0.12
         guard splitTime > clip.startTime + minEdge && splitTime < clip.endTime - minEdge else {
-            showToast("Move playhead inside clip to split")
+            showToast("حرّك مؤشر التشغيل داخل المقطع للقص")
             return
         }
 
-        recordHistory("Split \(clip.name)")
+        recordHistory("قص \(clip.name)")
 
         var (leftClip, rightClip) = splitSingleClip(clip, at: splitTime)
 
@@ -632,7 +638,7 @@ final class EditorStore: ObservableObject {
                 project.sequence.clips.append(rightPartner)
                 selectedClipID = rightClip.id
                 saveAndRebuild(seekTo: splitTime)
-                showToast("Split V+A at \(TimecodeFormatter.format(seconds: splitTime))")
+                showToast("تم قص الفيديو والصوت عند \(TimecodeFormatter.format(seconds: splitTime))")
                 return
             }
         }
@@ -643,7 +649,7 @@ final class EditorStore: ObservableObject {
         project.sequence.clips.insert(rightClip, at: index + 1)
         selectedClipID = rightClip.id
         saveAndRebuild(seekTo: splitTime)
-        showToast("Split at \(TimecodeFormatter.format(seconds: splitTime))")
+        showToast("تم القص عند \(TimecodeFormatter.format(seconds: splitTime))")
     }
 
     func razorSplitAtPlayhead() {
@@ -658,7 +664,7 @@ final class EditorStore: ObservableObject {
             return unlocked && currentTime > clip.startTime + 0.12 && currentTime < clip.endTime - 0.12
         }
         guard !targets.isEmpty else {
-            showToast("Move blue playhead over a clip to split")
+            showToast("ضع المؤشر الأزرق فوق مقطع للقص")
             return
         }
         var alreadySplit: Set<UUID> = []
@@ -678,10 +684,10 @@ final class EditorStore: ObservableObject {
               let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
         let clip = project.sequence.clips[idx]
         guard currentTime > clip.startTime + 0.05 && currentTime < clip.endTime - 0.15 else {
-            showToast("Move playhead inside clip to trim start")
+            showToast("حرّك المؤشر داخل المقطع لقص البداية")
             return
         }
-        recordHistory("Trim Start \(clip.name)")
+        recordHistory("تشذيب بداية \(clip.name)")
         let delta = currentTime - clip.startTime
         project.sequence.clips[idx].startTime = currentTime
         project.sequence.clips[idx].sourceStart += delta * clip.speed
@@ -699,7 +705,7 @@ final class EditorStore: ObservableObject {
             }
         }
         saveAndRebuild(seekTo: currentTime)
-        showToast("Trimmed start to playhead")
+        showToast("تم قص البداية عند المؤشر")
     }
 
     /// Premiere Pro "W" — Trim Selected Clip's End (Out-Point) right to the Playhead (syncs linked V+A)
@@ -708,10 +714,10 @@ final class EditorStore: ObservableObject {
               let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
         let clip = project.sequence.clips[idx]
         guard currentTime > clip.startTime + 0.15 && currentTime < clip.endTime - 0.05 else {
-            showToast("Move playhead inside clip to trim end")
+            showToast("حرّك المؤشر داخل المقطع لقص النهاية")
             return
         }
-        recordHistory("Trim End \(clip.name)")
+        recordHistory("تشذيب نهاية \(clip.name)")
         project.sequence.clips[idx].duration = currentTime - clip.startTime
 
         if linkedSelection,
@@ -723,7 +729,7 @@ final class EditorStore: ObservableObject {
             }
         }
         saveAndRebuild(seekTo: max(clip.startTime, currentTime - 0.05))
-        showToast("Trimmed end to playhead")
+        showToast("تم قص النهاية عند المؤشر")
     }
 
     /// Adjust clip speed and automatically recalculate clip duration proportionally (syncs linked V+A)
@@ -759,11 +765,11 @@ final class EditorStore: ObservableObject {
               let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
         let removed = project.sequence.clips[idx]
         guard !(project.sequence.tracks.first(where: { $0.id == removed.trackID })?.isLocked ?? false) else {
-            showToast("Track is locked")
+            showToast("المسار مقفل")
             return
         }
 
-        recordHistory(ripple ? "Ripple Delete \(removed.name)" : "Delete \(removed.name)")
+        recordHistory(ripple ? "حذف متتابع \(removed.name)" : "حذف \(removed.name)")
 
         var toRemove: [TimelineClip] = [removed]
         if linkedSelection,
@@ -797,12 +803,12 @@ final class EditorStore: ObservableObject {
         }
         selectedClipID = nil
         saveAndRebuild(seekTo: min(currentTime, project.sequence.actualDuration))
-        showToast(ripple ? "Ripple Deleted" : "Deleted Clip")
+        showToast(ripple ? "تم الحذف المتتابع" : "تم حذف المقطع")
     }
 
     func duplicateSelectedClip() {
         guard let clip = selectedClip else { return }
-        recordHistory("Duplicate \(clip.name)")
+        recordHistory("تكرار \(clip.name)")
         var copy = clip
         copy.id = UUID()
         copy.startTime = clip.endTime
@@ -822,7 +828,7 @@ final class EditorStore: ObservableObject {
 
         selectedClipID = copy.id
         saveAndRebuild(seekTo: copy.startTime)
-        showToast("Duplicated \(clip.name)")
+        showToast("تم تكرار \(clip.name)")
     }
 
     /// Move clip using absolute start time and optional target track ID (syncs linked V+A horizontally!)
@@ -969,7 +975,7 @@ final class EditorStore: ObservableObject {
     func toggleKeyframeStopwatch(for property: KeyframeProperty) {
         guard let id = selectedClipID,
               let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
-        recordHistory("Toggle \(property.displayName) Keyframes")
+        recordHistory("تفعيل كي فريم \(property.displayName)")
         let clip = project.sequence.clips[idx]
         let localT = max(0.0, min(clip.duration, currentTime - clip.startTime))
         var track = clip.keyframeTrack(for: property)
@@ -981,14 +987,14 @@ final class EditorStore: ObservableObject {
             project.sequence.clips[idx].keyframeTracks[property.rawValue] = track
             project.sequence.clips[idx].setBaseValue(staticVal, for: property)
             saveAndRebuild(seekTo: currentTime)
-            showToast("Cleared \(property.displayName) keyframes")
+            showToast("تم مسح كي فريمات \(property.displayName)")
         } else {
             let currentVal = clip.baseValue(for: property)
             track.isEnabled = true
             track.keyframes = [KeyframePoint(localTime: localT, value: currentVal, interpolation: .easeInOut)]
             project.sequence.clips[idx].keyframeTracks[property.rawValue] = track
             saveAndRebuild(seekTo: currentTime)
-            showToast("Stopwatch ON: \(property.displayName) ◆")
+            showToast("تم تفعيل الكي فريم: \(property.displayName) ◆")
         }
     }
 
@@ -1005,7 +1011,7 @@ final class EditorStore: ObservableObject {
             return
         }
 
-        recordHistory("Keyframe \(property.displayName)")
+        recordHistory("كي فريم \(property.displayName)")
         if let existingIdx = track.keyframes.firstIndex(where: { abs($0.localTime - localT) <= 0.06 }) {
             track.keyframes.remove(at: existingIdx)
             if track.keyframes.isEmpty {
@@ -1013,14 +1019,14 @@ final class EditorStore: ObservableObject {
             }
             project.sequence.clips[idx].keyframeTracks[property.rawValue] = track
             saveAndRebuild(seekTo: currentTime)
-            showToast("Removed \(property.displayName) keyframe")
+            showToast("تم حذف كي فريم \(property.displayName)")
         } else {
             let evalVal = clip.evaluatedValue(for: property, at: localT)
             track.keyframes.append(KeyframePoint(localTime: localT, value: evalVal, interpolation: interpolation))
             track.keyframes.sort { $0.localTime < $1.localTime }
             project.sequence.clips[idx].keyframeTracks[property.rawValue] = track
             saveAndRebuild(seekTo: currentTime)
-            showToast("Added \(property.displayName) keyframe ◆")
+            showToast("تمت إضافة كي فريم \(property.displayName) ◆")
         }
     }
 
@@ -1072,7 +1078,7 @@ final class EditorStore: ObservableObject {
         }
         project.sequence.clips[idx].keyframeTracks[property.rawValue] = track
         saveAndRebuild(seekTo: currentTime)
-        showToast("Easing: \(interpolation.rawValue)")
+        showToast("نوع الحركة: \(interpolation.arabicName)")
     }
 
     func jumpToPreviousKeyframe(for property: KeyframeProperty) {
@@ -1094,12 +1100,12 @@ final class EditorStore: ObservableObject {
     }
 
     enum KeyframePresetKind: String, CaseIterable, Identifiable {
-        case zoomIn = "Zoom In"
-        case zoomOut = "Zoom Out"
-        case fadeInOut = "Fade In/Out"
-        case slideInLeft = "Slide Left"
-        case spin360 = "Spin 360°"
-        case clearAll = "Clear Keyframes"
+        case zoomIn = "تكبير تدريجي"
+        case zoomOut = "تصغير تدريجي"
+        case fadeInOut = "تلاشي دخول وخروج"
+        case slideInLeft = "دخول من اليسار"
+        case spin360 = "دوران 360°"
+        case clearAll = "مسح كل الكي فريمات"
 
         var id: String { rawValue }
     }
@@ -1109,7 +1115,7 @@ final class EditorStore: ObservableObject {
               let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
         let clip = project.sequence.clips[idx]
         let dur = max(0.4, clip.duration)
-        recordHistory("Preset: \(preset.rawValue)")
+        recordHistory("قالب: \(preset.rawValue)")
 
         switch preset {
         case .zoomIn:
@@ -1161,7 +1167,7 @@ final class EditorStore: ObservableObject {
         }
 
         saveAndRebuild(seekTo: clip.startTime)
-        showToast("Applied \(preset.rawValue)")
+        showToast("تم تطبيق: \(preset.rawValue)")
     }
 
     func updateTrack(_ trackID: UUID, _ transform: (inout TimelineTrack) -> Void) {
@@ -1180,15 +1186,15 @@ final class EditorStore: ObservableObject {
     }
 
     func addMarkerAtPlayhead(name: String? = nil) {
-        recordHistory("Add Marker")
+        recordHistory("إضافة علامة")
         let count = project.sequence.markers.count + 1
         let marker = TimelineMarker(
             time: currentTime,
-            name: name ?? "Marker \(count)"
+            name: name ?? "علامة \(count)"
         )
         project.sequence.markers.append(marker)
         saveProject()
-        showToast("Added \(marker.name) at \(TimecodeFormatter.format(seconds: currentTime))")
+        showToast("تمت إضافة \(marker.name) عند \(TimecodeFormatter.format(seconds: currentTime))")
     }
 
     // MARK: - Voiceover Recording directly onto Audio Track
@@ -1200,9 +1206,9 @@ final class EditorStore: ObservableObject {
                         let item = try await MediaManager.shared.inspectAsset(
                             at: recordedURL,
                             relativePath: recordedURL.lastPathComponent,
-                            displayName: "Voiceover \(self.project.mediaAssets.count + 1)"
+                            displayName: "تعليق صوتي \(self.project.mediaAssets.count + 1)"
                         )
-                        self.recordHistory("Record Voiceover")
+                        self.recordHistory("تسجيل تعليق صوتي")
                         self.project.mediaAssets.append(item)
                         self.loadPreview(for: item)
                         let clip = TimelineClip(
@@ -1218,17 +1224,17 @@ final class EditorStore: ObservableObject {
                         self.project.sequence.clips.append(clip)
                         self.selectedClipID = clip.id
                         self.saveAndRebuild(seekTo: clip.startTime)
-                        self.showToast("Voiceover added to timeline")
+                        self.showToast("تمت إضافة التعليق الصوتي للتايملاين")
                     } catch {
-                        self.showToast("Voiceover error: \(error.localizedDescription)")
+                        self.showToast("خطأ بالتسجيل: \(error.localizedDescription)")
                     }
                 }
             }
         } else {
             if voiceoverRecorder.startRecording() {
-                showToast("Recording Voiceover...")
+                showToast("جاري تسجيل التعليق الصوتي...")
             } else {
-                showToast("Microphone permission required")
+                showToast("يرجى السماح بصلاحية الميكروفون")
             }
         }
     }
@@ -1298,7 +1304,7 @@ final class EditorStore: ObservableObject {
 
     func toggleProgramPlayback() {
         guard !project.sequence.clips.isEmpty else {
-            showToast("Add a video to the timeline first")
+            showToast("أضف فيديو إلى التايملاين أولاً")
             return
         }
 
@@ -1343,7 +1349,7 @@ final class EditorStore: ObservableObject {
 
     func exportCurrentFrameSnapshot() {
         guard let item = programPlayer.currentItem else {
-            showToast("No active frame to export")
+            showToast("لا يوجد إطار لحفظه")
             return
         }
         let gen = AVAssetImageGenerator(asset: item.asset)
@@ -1356,9 +1362,9 @@ final class EditorStore: ObservableObject {
                 if let cgImg = cgImg {
                     let uiImg = UIImage(cgImage: cgImg)
                     UIImageWriteToSavedPhotosAlbum(uiImg, nil, nil, nil)
-                    self.showToast("Exported frame snapshot to Photos")
+                    self.showToast("تم حفظ لقطة الإطار في الصور")
                 } else {
-                    self.showToast("Could not capture frame")
+                    self.showToast("تعذر التقاط الإطار")
                 }
             }
         }

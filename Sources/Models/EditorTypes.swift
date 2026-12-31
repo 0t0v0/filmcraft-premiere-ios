@@ -1,20 +1,20 @@
 import SwiftUI
 
 enum EditorMode: String, CaseIterable, Identifiable {
-    case importMedia = "Import"
-    case edit = "Edit"
-    case exportMedia = "Export"
+    case importMedia = "استيراد"
+    case edit = "تحرير"
+    case exportMedia = "تصدير"
 
     var id: String { rawValue }
 }
 
 enum PremiereWorkspace: String, CaseIterable, Identifiable {
-    case assembly = "Assembly"
-    case editing = "Editing"
-    case color = "Color"
-    case effects = "Effects"
-    case audio = "Audio"
-    case captions = "Captions"
+    case assembly = "التجميع"
+    case editing = "التحرير"
+    case color = "الألوان"
+    case effects = "المؤثرات"
+    case audio = "الصوت"
+    case captions = "النصوص"
 
     var id: String { rawValue }
 }
@@ -35,16 +35,16 @@ enum PremiereTool: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .selection: return "Selection Tool (V)"
-        case .trackSelectForward: return "Track Select Forward (A)"
-        case .rippleEdit: return "Ripple Edit (B)"
-        case .rollingEdit: return "Rolling Edit (N)"
-        case .rateStretch: return "Rate Stretch (R)"
-        case .razor: return "Razor Tool (C)"
-        case .slip: return "Slip Tool (Y)"
-        case .pen: return "Pen Tool (P)"
-        case .hand: return "Hand Tool (H)"
-        case .type: return "Type Tool (T)"
+        case .selection: return "أداة التحديد (V)"
+        case .trackSelectForward: return "تحديد المسار للأمام (A)"
+        case .rippleEdit: return "التشذيب المتتابع (B)"
+        case .rollingEdit: return "التشذيب الدائري (N)"
+        case .rateStretch: return "تغيير السرعة (R)"
+        case .razor: return "أداة القص - الموس (C)"
+        case .slip: return "أداة الانزلاق (Y)"
+        case .pen: return "أداة القلم (P)"
+        case .hand: return "أداة اليد (H)"
+        case .type: return "أداة النص (T)"
         }
     }
 
@@ -73,27 +73,27 @@ enum FocusedPanel: String {
 }
 
 enum TopLeftTab: String, CaseIterable, Identifiable {
-    case sourceMonitor = "Source"
-    case effectControls = "Effect Controls"
-    case audioClipMixer = "Audio Clip Mixer"
+    case sourceMonitor = "المصدر"
+    case effectControls = "التحكم بالمؤثرات"
+    case audioClipMixer = "مازج الصوت"
 
     var id: String { rawValue }
 }
 
 enum BottomLeftTab: String, CaseIterable, Identifiable {
-    case project = "Project"
-    case effects = "Effects"
-    case markers = "Markers"
-    case history = "History"
+    case project = "المشروع"
+    case effects = "المؤثرات"
+    case markers = "العلامات"
+    case history = "السجل"
 
     var id: String { rawValue }
 }
 
 enum RightInspectorTab: String, CaseIterable, Identifiable {
-    case lumetriColor = "Lumetri Color"
-    case effects = "Effects"
-    case essentialSound = "Essential Sound"
-    case graphics = "Graphics & Text"
+    case lumetriColor = "ألوان Lumetri"
+    case effects = "المؤثرات"
+    case essentialSound = "الصوت الأساسي"
+    case graphics = "النصوص والجرافيك"
 
     var id: String { rawValue }
 }
@@ -109,6 +109,19 @@ enum ClipLabelColor: String, CaseIterable, Codable, Identifiable {
     case forest = "Forest"
 
     var id: String { rawValue }
+
+    var arabicName: String {
+        switch self {
+        case .iris: return "أزرق نيلي"
+        case .cerulean: return "سماوي"
+        case .caribbean: return "أخضر مائي"
+        case .violet: return "بنفسجي"
+        case .magenta: return "وردي أرجواني"
+        case .mango: return "برتقالي ذهبي"
+        case .rose: return "أحمر وردي"
+        case .forest: return "أخضر غامق"
+        }
+    }
 
     var bodyColor: Color {
         switch self {
@@ -144,6 +157,15 @@ enum VideoTransitionType: String, CaseIterable, Codable, Identifiable {
     case dipToWhite = "Dip to White"
 
     var id: String { rawValue }
+
+    var arabicName: String {
+        switch self {
+        case .none: return "بدون انتقال"
+        case .crossDissolve: return "تلاشي متداخل"
+        case .dipToBlack: return "تلاشي للأسود"
+        case .dipToWhite: return "تلاشي للأبيض"
+        }
+    }
 }
 
 enum FilmLUTPreset: String, CaseIterable, Codable, Identifiable {
@@ -156,14 +178,26 @@ enum FilmLUTPreset: String, CaseIterable, Codable, Identifiable {
     case coolCyber = "Blue Steel"
 
     var id: String { rawValue }
+
+    var arabicName: String {
+        switch self {
+        case .none: return "بدون فلتر (Rec.709)"
+        case .cinematicTealOrange: return "سينمائي ذهبي وأزرق"
+        case .kodakFilm: return "فيلم كوداك دافئ"
+        case .monochromeNoir: return "أبيض وأسود سينمائي"
+        case .vintageChrome: return "كروم كلاسيكي 1978"
+        case .bleachBypass: return "تباين سينمائي قوي"
+        case .coolCyber: return "أزرق فولاذي"
+        }
+    }
 }
 
 enum ExportFormatPreset: String, CaseIterable, Identifiable {
-    case matchSourceHigh = "Match Source - High Bitrate (1080p)"
-    case uhd4K = "4K Ultra HD (3840x2160)"
-    case fullHD1080 = "YouTube 1080p Full HD"
-    case verticalSocial = "Social Vertical 9:16 (1080x1920)"
-    case hd720Fast = "HD 720p Fast Export"
+    case matchSourceHigh = "مطابق للمصدر - جودة عالية (1080p)"
+    case uhd4K = "4K فائق الدقة (3840×2160)"
+    case fullHD1080 = "يوتيوب 1080p Full HD"
+    case verticalSocial = "عمودي 9:16 تيك توك وريلز (1080×1920)"
+    case hd720Fast = "HD 720p تصدير سريع"
 
     var id: String { rawValue }
 

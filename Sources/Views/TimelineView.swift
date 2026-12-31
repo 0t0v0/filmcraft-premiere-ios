@@ -89,7 +89,7 @@ struct TimelineView: View {
                                         HStack(spacing: 6) {
                                             Image(systemName: "plus.circle.fill")
                                                 .foregroundColor(PremiereTheme.premiereBlueLight)
-                                            Text("Tap to add Video / Photo to Timeline")
+                                            Text("اضغط لإضافة فيديو أو صورة إلى التايملاين")
                                                 .font(.system(size: 10.5, weight: .semibold))
                                                 .foregroundColor(PremiereTheme.textPrimary)
                                         }
@@ -111,6 +111,7 @@ struct TimelineView: View {
                             .frame(width: contentWidth, alignment: .topLeading)
                             .coordinateSpace(name: "timelineCanvas")
                         }
+                        .environment(\.layoutDirection, .leftToRight)
                     }
                 }
             }
@@ -149,30 +150,30 @@ struct TimelineView: View {
                 Button {
                     showPhotosPicker = true
                 } label: {
-                    Label("Add Video / Photo from Photos", systemImage: "photo.on.rectangle.angled")
+                    Label("إضافة فيديو / صورة من الصور", systemImage: "photo.on.rectangle.angled")
                 }
                 Button {
                     showFilesPicker = true
                 } label: {
-                    Label("Add Video / Audio from Files", systemImage: "folder")
+                    Label("إضافة فيديو / صوت من الملفات", systemImage: "folder")
                 }
                 Divider()
                 Button {
                     store.addGraphicTitleAtPlayhead()
                     showInspector = true
                 } label: {
-                    Label("Add Title / Text Graphic", systemImage: "textformat")
+                    Label("إضافة عنوان / نص", systemImage: "textformat")
                 }
                 Button {
                     store.createSampleBarsAndTone()
                 } label: {
-                    Label("Add SMPTE HD Color Bars", systemImage: "rectangle.split.3x1.fill")
+                    Label("إضافة ألوان اختبار HD", systemImage: "rectangle.split.3x1.fill")
                 }
             } label: {
                 HStack(spacing: 3) {
                     Image(systemName: "plus")
                         .font(.system(size: 9.5, weight: .bold))
-                    Text("Media")
+                    Text("وسائط")
                         .font(.system(size: 9.5, weight: .semibold))
                 }
                 .foregroundColor(.white)
@@ -185,7 +186,7 @@ struct TimelineView: View {
             // Snap Magnet Toggle
             Button {
                 store.snapEnabled.toggle()
-                store.showToast(store.snapEnabled ? "Snap Enabled (S)" : "Snap Disabled")
+                store.showToast(store.snapEnabled ? "تم تفعيل الالتقاط المغناطيسي (S)" : "تم إيقاف الالتقاط")
             } label: {
                 Image(systemName: "magnet")
                     .font(.system(size: 10, weight: .semibold))
@@ -199,7 +200,7 @@ struct TimelineView: View {
             // Linked Selection Toggle (Authentic Premiere Pro V+A Link Button)
             Button {
                 store.linkedSelection.toggle()
-                store.showToast(store.linkedSelection ? "Linked Selection ON (V+A)" : "Linked Selection OFF (Edit Independently)")
+                store.showToast(store.linkedSelection ? "ربط الفيديو والصوت مفعّل (V+A)" : "تم إيقاف الربط (تعديل مستقل)")
             } label: {
                 Image(systemName: "link")
                     .font(.system(size: 10, weight: .semibold))
@@ -217,29 +218,29 @@ struct TimelineView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
                         // Split at Playhead
-                        clipToolbarBtn(icon: "scissors", label: "Split") {
+                        clipToolbarBtn(icon: "scissors", label: "قص") {
                             store.razorSplitAtPlayhead()
                         }
 
                         // Unlink Video & Audio (Premiere Pro Unlink)
                         if clip.linkedClipID != nil {
-                            clipToolbarBtn(icon: "link.badge.plus", label: "Unlink") {
+                            clipToolbarBtn(icon: "link.badge.plus", label: "فك الربط") {
                                 store.unlinkSelectedClip()
                             }
                         }
 
                         // Trim Start to Playhead (Q)
-                        clipToolbarBtn(icon: "arrow.right.to.line.compact", label: "In") {
+                        clipToolbarBtn(icon: "arrow.right.to.line.compact", label: "بداية") {
                             store.trimSelectedClipStartToPlayhead()
                         }
 
                         // Trim End to Playhead (W)
-                        clipToolbarBtn(icon: "arrow.left.to.line.compact", label: "Out") {
+                        clipToolbarBtn(icon: "arrow.left.to.line.compact", label: "نهاية") {
                             store.trimSelectedClipEndToPlayhead()
                         }
 
                         // Jump to Effect Controls & Keyframes (◆ KF)
-                        clipToolbarBtn(icon: "diamond.fill", label: "KF/FX") {
+                        clipToolbarBtn(icon: "diamond.fill", label: "كي فريم") {
                             showLeftDock = true
                             store.topLeftTab = .effectControls
                             store.focusedPanel = .source
@@ -247,7 +248,7 @@ struct TimelineView: View {
 
                         // Jump to Lumetri Color
                         if clip.kind != .audio {
-                            clipToolbarBtn(icon: "paintpalette", label: "Color") {
+                            clipToolbarBtn(icon: "paintpalette", label: "ألوان") {
                                 store.rightInspectorTab = .lumetriColor
                                 showInspector = true
                                 store.focusedPanel = .inspector
@@ -262,7 +263,7 @@ struct TimelineView: View {
                         // Label Color
                         Menu {
                             ForEach(ClipLabelColor.allCases) { color in
-                                Button(color.rawValue) {
+                                Button(color.arabicName) {
                                     store.updateSelectedClip({ $0.labelColor = color }, rebuildNow: false)
                                     store.saveProject()
                                 }
@@ -674,7 +675,7 @@ struct TimelineClipBlockView: View {
                         HStack(spacing: 3) {
                             Image(systemName: "textformat")
                                 .font(.system(size: 9.5))
-                            Text(clip.graphic?.text ?? "Graphic")
+                            Text(clip.graphic?.text ?? "نص")
                                 .font(.system(size: 8.5))
                                 .lineLimit(1)
                         }
@@ -732,7 +733,7 @@ struct TimelineClipBlockView: View {
                     .onChanged { value in
                         guard store.activeTool != .razor, isSelected else { return }
                         if dragInitialClip == nil {
-                            store.recordHistory("Move \(clip.name)")
+                            store.recordHistory("تحريك \(clip.name)")
                             dragInitialClip = clip
                             dragInitialTrackIndex = track.index
                         }
@@ -762,7 +763,7 @@ struct TimelineClipBlockView: View {
                         if dragInitialClip != nil {
                             dragInitialClip = nil
                             dragInitialTrackIndex = nil
-                            store.commitClipEdit(actionName: "Moved \(clip.name)")
+                            store.commitClipEdit(actionName: "تم تحريك \(clip.name)")
                         }
                     }
             )
@@ -772,7 +773,7 @@ struct TimelineClipBlockView: View {
                         store.selectedClipID = clip.id
                         store.unlinkSelectedClip()
                     } label: {
-                        Label("Unlink Video & Audio", systemImage: "link.badge.plus")
+                        Label("فك ربط الفيديو والصوت", systemImage: "link.badge.plus")
                     }
                     Divider()
                 }
@@ -780,44 +781,44 @@ struct TimelineClipBlockView: View {
                     store.selectedClipID = clip.id
                     store.razorSplitAtPlayhead()
                 } label: {
-                    Label("Split at Playhead", systemImage: "scissors")
+                    Label("قص عند المؤشر", systemImage: "scissors")
                 }
                 Button {
                     store.selectedClipID = clip.id
                     store.trimSelectedClipStartToPlayhead()
                 } label: {
-                    Label("Trim Start to Playhead (Q)", systemImage: "arrow.right.to.line.compact")
+                    Label("قص البداية عند المؤشر (Q)", systemImage: "arrow.right.to.line.compact")
                 }
                 Button {
                     store.selectedClipID = clip.id
                     store.trimSelectedClipEndToPlayhead()
                 } label: {
-                    Label("Trim End to Playhead (W)", systemImage: "arrow.left.to.line.compact")
+                    Label("قص النهاية عند المؤشر (W)", systemImage: "arrow.left.to.line.compact")
                 }
                 Button {
                     store.selectedClipID = clip.id
                     store.duplicateSelectedClip()
                 } label: {
-                    Label("Duplicate Clip", systemImage: "plus.square.on.square")
+                    Label("تكرار المقطع", systemImage: "plus.square.on.square")
                 }
                 Button {
                     store.selectedClipID = clip.id
                     store.updateSelectedClip { $0.isMuted.toggle() }
                 } label: {
-                    Label(clip.isMuted ? "Unmute Clip" : "Mute Clip", systemImage: clip.isMuted ? "speaker.wave.2" : "speaker.slash")
+                    Label(clip.isMuted ? "إلغاء كتم المقطع" : "كتم المقطع", systemImage: clip.isMuted ? "speaker.wave.2" : "speaker.slash")
                 }
                 Divider()
                 Button(role: .destructive) {
                     store.selectedClipID = clip.id
                     store.deleteSelectedClip(ripple: true)
                 } label: {
-                    Label("Ripple Delete", systemImage: "trash")
+                    Label("حذف متتابع (بدون فراغ)", systemImage: "trash")
                 }
                 Button(role: .destructive) {
                     store.selectedClipID = clip.id
                     store.deleteSelectedClip(ripple: false)
                 } label: {
-                    Label("Delete (Leave Gap)", systemImage: "delete.left")
+                    Label("حذف (مع ترك فراغ)", systemImage: "delete.left")
                 }
             }
 
@@ -852,7 +853,7 @@ struct TimelineClipBlockView: View {
             DragGesture(minimumDistance: 1, coordinateSpace: .named("timelineCanvas"))
                 .onChanged { val in
                     if trimInitialClip == nil {
-                        store.recordHistory(isLeft ? "Trim Start \(clip.name)" : "Trim End \(clip.name)")
+                        store.recordHistory(isLeft ? "تشذيب بداية \(clip.name)" : "تشذيب نهاية \(clip.name)")
                         trimInitialClip = clip
                         trimInitialPartner = store.linkedPartner(for: clip)
                     }
@@ -878,7 +879,7 @@ struct TimelineClipBlockView: View {
                     if trimInitialClip != nil {
                         trimInitialClip = nil
                         trimInitialPartner = nil
-                        store.commitClipEdit(actionName: isLeft ? "Trimmed In" : "Trimmed Out")
+                        store.commitClipEdit(actionName: isLeft ? "تم تشذيب البداية" : "تم تشذيب النهاية")
                     }
                 }
         )

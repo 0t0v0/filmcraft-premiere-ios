@@ -6,7 +6,7 @@ struct ExportModeView: View {
     @EnvironmentObject var store: EditorStore
     @ObservedObject var exporter: VideoExportEngine
 
-    @State private var fileName: String = "FilmCraft_Sequence01"
+    @State private var fileName: String = "فيديو_بريمير_01"
     @State private var selectedPreset: ExportFormatPreset = .fullHD1080
     @State private var selectedContainer: ExportContainerFormat = .mp4H264
     @State private var selectedFPS: Double = 30.0
@@ -17,16 +17,16 @@ struct ExportModeView: View {
             // Left Export Settings Column (Authentic Premiere Pro Export Panel)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("EXPORT SETTINGS")
+                    Text("إعدادات التصدير")
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundColor(PremiereTheme.textSecondary)
 
                     // File Name
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("File Name")
+                        Text("اسم الملف")
                             .font(PremiereTheme.microFont)
                             .foregroundColor(PremiereTheme.textSecondary)
-                        TextField("Output file name", text: $fileName)
+                        TextField("اسم الفيديو الناتج", text: $fileName)
                             .textFieldStyle(.plain)
                             .font(.system(size: 11.5))
                             .padding(7)
@@ -36,10 +36,10 @@ struct ExportModeView: View {
 
                     // Preset Picker
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Preset")
+                        Text("الجودة والدقة")
                             .font(PremiereTheme.microFont)
                             .foregroundColor(PremiereTheme.textSecondary)
-                        Picker("Preset", selection: $selectedPreset) {
+                        Picker("الجودة والدقة", selection: $selectedPreset) {
                             ForEach(ExportFormatPreset.allCases) { p in
                                 Text(p.rawValue).tag(p)
                             }
@@ -53,10 +53,10 @@ struct ExportModeView: View {
 
                     // Format Picker
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Format")
+                        Text("الصيغة")
                             .font(PremiereTheme.microFont)
                             .foregroundColor(PremiereTheme.textSecondary)
-                        Picker("Format", selection: $selectedContainer) {
+                        Picker("الصيغة", selection: $selectedContainer) {
                             ForEach(ExportContainerFormat.allCases) { c in
                                 Text(c.rawValue).tag(c)
                             }
@@ -70,7 +70,7 @@ struct ExportModeView: View {
 
                     // Frame Rate Picker
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Frame Rate")
+                        Text("معدل الإطارات")
                             .font(PremiereTheme.microFont)
                             .foregroundColor(PremiereTheme.textSecondary)
                         HStack(spacing: 6) {
@@ -78,7 +78,7 @@ struct ExportModeView: View {
                                 Button {
                                     selectedFPS = fpsVal
                                 } label: {
-                                    Text("\(Int(fpsVal)) fps")
+                                    Text("\(Int(fpsVal)) إطار")
                                         .font(.system(size: 10.5, weight: .semibold))
                                         .foregroundColor(selectedFPS == fpsVal ? .white : PremiereTheme.textSecondary)
                                         .frame(maxWidth: .infinity)
@@ -95,13 +95,13 @@ struct ExportModeView: View {
 
                     // Summary Box
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("SUMMARY")
+                        Text("ملخص التصدير")
                             .font(.system(size: 9.5, weight: .bold))
                             .foregroundColor(PremiereTheme.textMuted)
-                        summaryRow("Output", "\(Int(selectedPreset.resolution.width))×\(Int(selectedPreset.resolution.height)), \(Int(selectedFPS)) fps")
-                        summaryRow("Duration", TimecodeFormatter.format(seconds: store.project.sequence.duration, fps: selectedFPS))
-                        summaryRow("Clips", "\(store.project.sequence.clips.count) active clip(s)")
-                        summaryRow("Codec", selectedContainer.rawValue)
+                        summaryRow("الإخراج", "\(Int(selectedPreset.resolution.width))×\(Int(selectedPreset.resolution.height)) • \(Int(selectedFPS)) إطار")
+                        summaryRow("المدة", TimecodeFormatter.format(seconds: store.project.sequence.duration, fps: selectedFPS))
+                        summaryRow("المقاطع", "\(store.project.sequence.clips.count) مقطع")
+                        summaryRow("الصيغة", selectedContainer.rawValue)
                     }
                     .padding(8)
                     .background(PremiereTheme.chromeBackground)
@@ -121,7 +121,7 @@ struct ExportModeView: View {
                                     .font(PremiereTheme.monoNumeric)
                                     .foregroundColor(PremiereTheme.timecodeCyan)
                             }
-                            Button("Cancel Export") {
+                            Button("إلغاء التصدير") {
                                 exporter.cancelExport()
                             }
                             .font(.system(size: 11, weight: .semibold))
@@ -140,7 +140,7 @@ struct ExportModeView: View {
                         } label: {
                             HStack {
                                 Image(systemName: "square.and.arrow.up.fill")
-                                Text("Export Video")
+                                Text("تصدير الفيديو")
                             }
                             .font(.system(size: 12, weight: .bold))
                             .foregroundColor(.white)
@@ -172,7 +172,7 @@ struct ExportModeView: View {
                                 Button {
                                     exporter.saveToPhotoLibrary()
                                 } label: {
-                                    Label(exporter.savedToPhotosSuccess ? "Saved!" : "Save to Photos", systemImage: "square.and.arrow.down")
+                                    Label(exporter.savedToPhotosSuccess ? "تم الحفظ!" : "حفظ في الصور", systemImage: "square.and.arrow.down")
                                         .font(.system(size: 10.5, weight: .semibold))
                                         .foregroundColor(.white)
                                         .frame(maxWidth: .infinity)
@@ -185,7 +185,7 @@ struct ExportModeView: View {
                                 Button {
                                     showShareSheet = true
                                 } label: {
-                                    Label("Share", systemImage: "square.and.arrow.up")
+                                    Label("مشاركة", systemImage: "square.and.arrow.up")
                                         .font(.system(size: 10.5, weight: .semibold))
                                         .foregroundColor(PremiereTheme.textPrimary)
                                         .frame(maxWidth: .infinity)

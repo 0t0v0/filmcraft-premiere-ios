@@ -65,7 +65,7 @@ struct ProjectBinView: View {
                 Button {
                     showPhotosPicker = true
                 } label: {
-                    Label("Photos", systemImage: "photo.on.rectangle.angled")
+                    Label("الصور", systemImage: "photo.on.rectangle.angled")
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundColor(.white)
                         .padding(.horizontal, 6)
@@ -78,7 +78,7 @@ struct ProjectBinView: View {
                 Button {
                     showFilesPicker = true
                 } label: {
-                    Label("Files", systemImage: "folder")
+                    Label("الملفات", systemImage: "folder")
                         .font(.system(size: 9.5, weight: .medium))
                         .foregroundColor(PremiereTheme.textPrimary)
                         .padding(.horizontal, 6)
@@ -93,12 +93,12 @@ struct ProjectBinView: View {
                     Button {
                         store.createSampleBarsAndTone()
                     } label: {
-                        Label("SMPTE HD Color Bars", systemImage: "rectangle.split.3x1.fill")
+                        Label("ألوان اختبار HD", systemImage: "rectangle.split.3x1.fill")
                     }
                     Button {
-                        store.addGraphicTitleAtPlayhead(text: "Lower Third Title", subtitle: "Adobe Premiere Style")
+                        store.addGraphicTitleAtPlayhead(text: "عنوان شريط سفلي", subtitle: "واجهة بريمير الأصلية")
                     } label: {
-                        Label("New Title / Essential Graphic", systemImage: "textformat")
+                        Label("عنوان / جرافيك جديد", systemImage: "textformat")
                     }
                 } label: {
                     Image(systemName: "doc.badge.plus")
@@ -130,14 +130,14 @@ struct ProjectBinView: View {
                     Image(systemName: "tray.and.arrow.down")
                         .font(.system(size: 20))
                         .foregroundColor(PremiereTheme.textMuted)
-                    Text("Import media to start")
+                    Text("استورد الوسائط للبدء")
                         .font(PremiereTheme.labelFont)
                         .foregroundColor(PremiereTheme.textSecondary)
 
                     Button {
                         store.createSampleBarsAndTone()
                     } label: {
-                        Text("+ Generate Test SMPTE Bars")
+                        Text("+ إنشاء ألوان اختبار للتجربة")
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundColor(PremiereTheme.premiereBlueLight)
                             .padding(.horizontal, 8)
@@ -194,7 +194,7 @@ struct ProjectBinView: View {
                 // Append to Timeline quick `+` button
                 Button {
                     store.appendMediaToTimeline(item)
-                    store.showToast("Added \(item.name) to timeline")
+                    store.showToast("تمت إضافة \(item.name) للتايملاين")
                 } label: {
                     Image(systemName: "plus.circle.fill")
                         .font(.system(size: 14))
@@ -276,14 +276,14 @@ struct ProjectBinView: View {
     private var markersListBody: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Sequence Markers (\(store.project.sequence.markers.count))")
+                Text("علامات التسلسل (\(store.project.sequence.markers.count))")
                     .font(PremiereTheme.microFont)
                     .foregroundColor(PremiereTheme.textSecondary)
                 Spacer()
                 Button {
                     store.addMarkerAtPlayhead()
                 } label: {
-                    Text("+ Add (M)")
+                    Text("+ إضافة (M)")
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundColor(PremiereTheme.markerGreen)
                 }
@@ -293,7 +293,7 @@ struct ProjectBinView: View {
 
             if store.project.sequence.markers.isEmpty {
                 Spacer()
-                Text("No markers yet. Tap + Add or M.")
+                Text("لا توجد علامات بعد. اضغط + إضافة.")
                     .font(PremiereTheme.microFont)
                     .foregroundColor(PremiereTheme.textMuted)
                 Spacer()
@@ -334,7 +334,7 @@ struct ProjectBinView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 3) {
                 if store.undoStack.isEmpty {
-                    Text("No edit history yet.")
+                    Text("لا يوجد سجل تعديلات بعد.")
                         .font(PremiereTheme.microFont)
                         .foregroundColor(PremiereTheme.textMuted)
                         .padding(10)

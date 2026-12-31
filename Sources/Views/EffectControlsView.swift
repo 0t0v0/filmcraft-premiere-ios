@@ -43,14 +43,14 @@ struct EffectControlsView: View {
                                     }
                                 }
                             } label: {
-                                Text(interp.rawValue)
+                                Text(interp.arabicName)
                             }
                         }
                     } label: {
                         HStack(spacing: 2) {
                             Image(systemName: "waveform.path.ecg")
                                 .font(.system(size: 8.5))
-                            Text(selectedInterpolation.rawValue)
+                            Text(selectedInterpolation.arabicName)
                                 .font(.system(size: 8.5, weight: .semibold))
                         }
                         .foregroundColor(PremiereTheme.premiereBlueLight)
@@ -71,7 +71,7 @@ struct EffectControlsView: View {
                         HStack(spacing: 2) {
                             Image(systemName: "diamond.fill")
                                 .font(.system(size: 7.5))
-                            Text("Presets")
+                            Text("قوالب")
                                 .font(.system(size: 8.5, weight: .semibold))
                         }
                         .foregroundColor(.white)
@@ -81,14 +81,14 @@ struct EffectControlsView: View {
                         .cornerRadius(2)
                     }
 
-                    Button("Reset") {
+                    Button("إعادة ضبط") {
                         store.updateSelectedClip {
                             $0.motion = MotionTransform()
                             $0.speed = 1.0
                             $0.volume = 1.0
                             $0.keyframeTracks.removeAll()
                         }
-                        store.showToast("Reset Controls & Keyframes")
+                        store.showToast("تمت إعادة ضبط المؤثرات والكي فريم")
                     }
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundColor(PremiereTheme.textSecondary)
@@ -105,7 +105,7 @@ struct EffectControlsView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         // Video Motion Section
                         if clip.kind != .audio {
-                            sectionHeader(title: "Motion", icon: "move.3d", expanded: $motionExpanded) {
+                            sectionHeader(title: "الحركة", icon: "move.3d", expanded: $motionExpanded) {
                                 store.updateSelectedClip {
                                     $0.motion = MotionTransform()
                                     for p in [KeyframeProperty.positionX, .positionY, .scale, .rotation] {
@@ -120,7 +120,7 @@ struct EffectControlsView: View {
                                         clip: clip,
                                         localTime: localTime,
                                         property: .positionX,
-                                        label: "Pos X",
+                                        label: "الموضع س",
                                         range: -1.0...1.0,
                                         format: { String(format: "%.0f", $0 * 960) }
                                     )
@@ -128,7 +128,7 @@ struct EffectControlsView: View {
                                         clip: clip,
                                         localTime: localTime,
                                         property: .positionY,
-                                        label: "Pos Y",
+                                        label: "الموضع ص",
                                         range: -1.0...1.0,
                                         format: { String(format: "%.0f", $0 * 540) }
                                     )
@@ -136,7 +136,7 @@ struct EffectControlsView: View {
                                         clip: clip,
                                         localTime: localTime,
                                         property: .scale,
-                                        label: "Scale",
+                                        label: "الحجم",
                                         range: 10...300,
                                         format: { String(format: "%.0f%%", $0) }
                                     )
@@ -144,7 +144,7 @@ struct EffectControlsView: View {
                                         clip: clip,
                                         localTime: localTime,
                                         property: .rotation,
-                                        label: "Rotate",
+                                        label: "الدوران",
                                         range: -360...360,
                                         format: { String(format: "%.0f°", $0) }
                                     )
@@ -153,7 +153,7 @@ struct EffectControlsView: View {
                             }
 
                             // Opacity Section
-                            sectionHeader(title: "Opacity", icon: "circle.lefthalf.filled", expanded: $opacityExpanded) {
+                            sectionHeader(title: "الشفافية", icon: "circle.lefthalf.filled", expanded: $opacityExpanded) {
                                 store.updateSelectedClip {
                                     $0.motion.opacity = 100.0
                                     $0.keyframeTracks.removeValue(forKey: KeyframeProperty.opacity.rawValue)
@@ -165,7 +165,7 @@ struct EffectControlsView: View {
                                     clip: clip,
                                     localTime: localTime,
                                     property: .opacity,
-                                    label: "Opacity",
+                                    label: "الشفافية",
                                     range: 0...100,
                                     format: { String(format: "%.0f%%", $0) }
                                 )
@@ -173,7 +173,7 @@ struct EffectControlsView: View {
                             }
 
                             // Animatable Exposure & Blur Keyframes
-                            sectionHeader(title: "Color & Blur Keyframes", icon: "sparkles", expanded: $colorAnimExpanded) {
+                            sectionHeader(title: "كي فريم التعريض والتمويه", icon: "sparkles", expanded: $colorAnimExpanded) {
                                 store.updateSelectedClip {
                                     $0.lumetri.exposure = 0
                                     $0.lumetri.blur = 0
@@ -188,7 +188,7 @@ struct EffectControlsView: View {
                                         clip: clip,
                                         localTime: localTime,
                                         property: .exposure,
-                                        label: "Expose",
+                                        label: "التعريض",
                                         range: -3.0...3.0,
                                         format: { String(format: "%.2f", $0) }
                                     )
@@ -196,7 +196,7 @@ struct EffectControlsView: View {
                                         clip: clip,
                                         localTime: localTime,
                                         property: .blur,
-                                        label: "Blur",
+                                        label: "التمويه",
                                         range: 0...30,
                                         format: { String(format: "%.0fpx", $0) }
                                     )
@@ -206,13 +206,13 @@ struct EffectControlsView: View {
                         }
 
                         // Time Remapping / Speed
-                        sectionHeader(title: "Time Remapping", icon: "gauge.with.dots.needle.67percent", expanded: $speedExpanded) {
+                        sectionHeader(title: "تغيير السرعة", icon: "gauge.with.dots.needle.67percent", expanded: $speedExpanded) {
                             store.setSelectedClipSpeed(1.0, commit: true)
                         }
 
                         if speedExpanded {
                             HStack(spacing: 5) {
-                                Text("Speed")
+                                Text("السرعة")
                                     .font(PremiereTheme.microFont)
                                     .foregroundColor(PremiereTheme.textSecondary)
                                     .frame(width: 44, alignment: .leading)
@@ -240,7 +240,7 @@ struct EffectControlsView: View {
 
                         // Audio Volume Keyframes (on Audio Clips, with 1-tap jump from linked Video Clips)
                         if clip.kind == .audio {
-                            sectionHeader(title: "Audio Volume", icon: "speaker.wave.2.fill", expanded: $audioExpanded) {
+                            sectionHeader(title: "مستوى الصوت", icon: "speaker.wave.2.fill", expanded: $audioExpanded) {
                                 store.updateSelectedClip {
                                     $0.volume = 1.0
                                     $0.keyframeTracks.removeValue(forKey: KeyframeProperty.volume.rawValue)
@@ -252,7 +252,7 @@ struct EffectControlsView: View {
                                     clip: clip,
                                     localTime: localTime,
                                     property: .volume,
-                                    label: "Volume",
+                                    label: "الصوت",
                                     range: 0.0...2.0,
                                     format: { String(format: "%.0f%%", $0 * 100) }
                                 )
@@ -266,7 +266,7 @@ struct EffectControlsView: View {
                                     Image(systemName: "waveform")
                                         .font(.system(size: 10))
                                         .foregroundColor(PremiereTheme.muteGreen)
-                                    Text("Edit Linked Audio Volume & Keyframes (A1)")
+                                    Text("تعديل مستوى وكي فريم الصوت المرتبط (A1)")
                                         .font(.system(size: 9.5, weight: .semibold))
                                         .foregroundColor(PremiereTheme.textPrimary)
                                     Spacer()
@@ -294,10 +294,10 @@ struct EffectControlsView: View {
                 Image(systemName: "diamond")
                     .font(.system(size: 18))
                     .foregroundColor(PremiereTheme.premiereBlueLight)
-                Text("Effect Controls & Keyframes")
+                Text("التحكم بالمؤثرات والكي فريم")
                     .font(PremiereTheme.panelTitleFont)
                     .foregroundColor(PremiereTheme.textSecondary)
-                Text("Select a clip on the Timeline to animate Motion, Opacity, Volume & Blur with Keyframes (◆)")
+                Text("اختر مقطعاً في التايملاين لتحريك الحركة والشفافية والصوت والتمويه بالكي فريم (◆)")
                     .font(PremiereTheme.microFont)
                     .foregroundColor(PremiereTheme.textMuted)
                     .multilineTextAlignment(.center)
