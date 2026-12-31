@@ -1,0 +1,81 @@
+name: Build FilmCraft Pro iOS IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Build iOS Release (.app)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project FilmCraftPro.xcodeproj \
+            -scheme FilmCraftPro \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package FilmCraftPro.ipa
+        run: |
+          rm -rf build/Payload FilmCraftPro.ipa
+          mkdir -p build/Payload
+          APP_PATH=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "Error: Could not find built .app bundle"
+            exit 1
+          fi
+          echo "Packaging: $APP_PATH"
+          cp -R "$APP_PATH" build/Payload/
+          cd build
+          zip -r -y ../FilmCraftPro.ipa Payload
+          cd ..
+          ls -lh FilmCraftPro.ipa
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FilmCraftPro-iOS-IPA
+          path: FilmCraftPro.ipa
+          retention-days: 90
+
+      - name: Publish Latest IPA Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="latest-ipa"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" FilmCraftPro.ipa --clobber
+          else
+            gh release create "$TAG" FilmCraftPro.ipa \
+              --title "FilmCraft Pro iOS (.ipa)" \
+              --notes "Unsigned iOS IPA build of FilmCraft Pro with authentic Adobe Premiere Pro interface. Install via TrollStore, AltStore, SideStore, Sideloadly, or ESign."
+          fi
