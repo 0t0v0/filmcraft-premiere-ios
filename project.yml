@@ -46,17 +46,16 @@ targets:
         UIRequiredDeviceCapabilities:
           - arm64
         UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIStatusBarHidden: true
         UIUserInterfaceStyle: Dark
         UIViewControllerBasedStatusBarAppearance: false
+        UIInterfaceOrientation: UIInterfaceOrientationLandscapeRight
         UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
         UISupportedInterfaceOrientations~ipad:
-          - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-          - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         NSPhotoLibraryUsageDescription: "FilmCraft Pro needs access to your Photo Library to import videos and photos into your editing timeline."
