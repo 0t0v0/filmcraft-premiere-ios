@@ -80,16 +80,16 @@ jobs:
           path: FilmCraftPro.ipa
           retention-days: 90
 
-      - name: Publish IPA Releases (v1.0.6 and latest-ipa)
+      - name: Publish IPA Releases (v1.0.7 and latest-ipa)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for TAG in "v1.0.6" "latest-ipa"; do
+          for TAG in "v1.0.7" "latest-ipa"; do
             if gh release view "$TAG" >/dev/null 2>&1; then
               gh release upload "$TAG" FilmCraftPro.ipa --clobber
             else
               gh release create "$TAG" FilmCraftPro.ipa \
                 --title "FilmCraft Pro iOS (.ipa) — $TAG (Arabic)" \
-                --notes "FilmCraft Pro v1.0.6 for iOS: Full Arabic localization across all Adobe Premiere Pro panels, keyframes, Lumetri Color, Effects, Timeline, Import, Export, and system permissions."
+                --notes "FilmCraft Pro v1.0.7 for iOS: Always-visible prominent red Delete (حذف) button right next to Split (قص) and pinned at the bottom of the Tools Strip."
             fi
           done

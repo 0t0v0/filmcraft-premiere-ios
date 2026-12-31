@@ -215,13 +215,30 @@ struct TimelineView: View {
             if let clip = store.selectedClip {
                 Divider().frame(height: 14).background(PremiereTheme.subtleStroke)
 
+                // Always-visible primary actions: Split + Red Delete right up front!
+                clipToolbarBtn(icon: "scissors", label: "قص") {
+                    store.razorSplitAtPlayhead()
+                }
+
+                Button {
+                    store.deleteSelectedClip(ripple: true)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "trash.fill")
+                            .font(.system(size: 9.5, weight: .bold))
+                        Text("حذف")
+                            .font(.system(size: 9.5, weight: .bold))
+                    }
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(PremiereTheme.recordRed)
+                    .cornerRadius(3)
+                }
+                .buttonStyle(.plain)
+
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
-                        // Split at Playhead
-                        clipToolbarBtn(icon: "scissors", label: "قص") {
-                            store.razorSplitAtPlayhead()
-                        }
-
                         // Unlink Video & Audio (Premiere Pro Unlink)
                         if clip.linkedClipID != nil {
                             clipToolbarBtn(icon: "link.badge.plus", label: "فك الربط") {
@@ -256,8 +273,13 @@ struct TimelineView: View {
                         }
 
                         // Duplicate
-                        clipToolbarBtn(icon: "plus.square.on.square", label: nil) {
+                        clipToolbarBtn(icon: "plus.square.on.square", label: "تكرار") {
                             store.duplicateSelectedClip()
+                        }
+
+                        // Delete Leaving Gap option
+                        clipToolbarBtn(icon: "delete.left", label: "حذف بفراغ") {
+                            store.deleteSelectedClip(ripple: false)
                         }
 
                         // Label Color
@@ -274,17 +296,6 @@ struct TimelineView: View {
                                 .frame(width: 13, height: 13)
                                 .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color.white.opacity(0.6), lineWidth: 0.7))
                         }
-
-                        // Ripple Delete
-                        Button {
-                            store.deleteSelectedClip(ripple: true)
-                        } label: {
-                            Image(systemName: "trash")
-                                .font(.system(size: 10.5))
-                                .foregroundColor(PremiereTheme.recordRed)
-                                .frame(width: 22, height: 20)
-                        }
-                        .buttonStyle(.plain)
                     }
                 }
             } else {

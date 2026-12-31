@@ -17,8 +17,8 @@ settings:
     CODE_SIGN_IDENTITY: ""
     DEVELOPMENT_TEAM: ""
     PRODUCT_NAME: "FilmCraftPro"
-    MARKETING_VERSION: "1.0.6"
-    CURRENT_PROJECT_VERSION: "6"
+    MARKETING_VERSION: "1.0.7"
+    CURRENT_PROJECT_VERSION: "7"
 
 targets:
   FilmCraftPro:
