@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-ipa:
-    name: Build Unsigned iOS IPA
+    name: Build iOS IPA
     runs-on: macos-15
 
     steps:
@@ -44,7 +44,7 @@ jobs:
             DEVELOPMENT_TEAM="" \
             build
 
-      - name: Package FilmCraftPro.ipa
+      - name: Ad-Hoc Sign and Package FilmCraftPro.ipa
         run: |
           rm -rf build/Payload FilmCraftPro.ipa
           mkdir -p build/Payload
@@ -53,12 +53,25 @@ jobs:
             echo "Error: Could not find built .app bundle"
             exit 1
           fi
-          echo "Packaging: $APP_PATH"
+          echo "Found app bundle: $APP_PATH"
           cp -R "$APP_PATH" build/Payload/
+          BUNDLED_APP=$(find build/Payload -maxdepth 1 -name "*.app" | head -n 1)
+
+          # Strip macOS extended attributes and AppleDouble files that break mobile signers
+          xattr -cr "$BUNDLED_APP"
+          find "$BUNDLED_APP" -name '._*' -delete
+          find "$BUNDLED_APP" -name '.DS_Store' -delete
+
+          # Apply ad-hoc signature so LC_CODE_SIGNATURE and _CodeSignature/CodeResources exist
+          # Ensures full compatibility with TrollStore, ESign, GBox, KSign, Scarlet, AltStore, SideStore, and Sideloadly
+          codesign --force --deep --sign - --timestamp=none "$BUNDLED_APP"
+          codesign --verify --verbose=2 "$BUNDLED_APP"
+
           cd build
-          zip -r -y ../FilmCraftPro.ipa Payload
+          zip -qr ../FilmCraftPro.ipa Payload
           cd ..
           ls -lh FilmCraftPro.ipa
+          unzip -l FilmCraftPro.ipa
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
@@ -67,15 +80,16 @@ jobs:
           path: FilmCraftPro.ipa
           retention-days: 90
 
-      - name: Publish Latest IPA Release
+      - name: Publish IPA Releases (v1.0.2 and latest-ipa)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="latest-ipa"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" FilmCraftPro.ipa --clobber
-          else
-            gh release create "$TAG" FilmCraftPro.ipa \
-              --title "FilmCraft Pro iOS (.ipa)" \
-              --notes "Unsigned iOS IPA build of FilmCraft Pro with authentic Adobe Premiere Pro interface. Install via TrollStore, AltStore, SideStore, Sideloadly, or ESign."
-          fi
+          for TAG in "v1.0.2" "latest-ipa"; do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" FilmCraftPro.ipa --clobber
+            else
+              gh release create "$TAG" FilmCraftPro.ipa \
+                --title "FilmCraft Pro iOS (.ipa) — $TAG" \
+                --notes "FilmCraft Pro for iOS (Landscape Premiere Pro UI, ad-hoc signed, clean bundle path). Compatible with TrollStore, ESign, GBox, KSign, AltStore, SideStore, Sideloadly, and Scarlet."
+            fi
+          done

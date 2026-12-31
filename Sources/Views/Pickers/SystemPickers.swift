@@ -29,7 +29,7 @@ struct AVPlayerLayerView: UIViewRepresentable {
     }
 }
 
-/// Multi-select Photo Library Picker for Videos & Images
+/// Multi-select Photo Library Picker for Videos & Images (with compatible representation & multi-UTType fallback)
 struct MediaPhotosPicker: UIViewControllerRepresentable {
     let onPicked: ([URL]) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -38,7 +38,7 @@ struct MediaPhotosPicker: UIViewControllerRepresentable {
         var config = PHPickerConfiguration(photoLibrary: .shared())
         config.selectionLimit = 10
         config.filter = .any(of: [.videos, .images])
-        config.preferredAssetRepresentationMode = .current
+        config.preferredAssetRepresentationMode = .compatible
         let picker = PHPickerViewController(configuration: config)
         picker.delegate = context.coordinator
         return picker
@@ -69,30 +69,46 @@ struct MediaPhotosPicker: UIViewControllerRepresentable {
 
             for result in results {
                 let provider = result.itemProvider
-                let typeID: String?
-                if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
-                    typeID = UTType.movie.identifier
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                    typeID = UTType.image.identifier
-                } else {
-                    typeID = nil
-                }
+                let candidateTypes: [String] = [
+                    UTType.movie.identifier,
+                    UTType.mpeg4Movie.identifier,
+                    UTType.quickTimeMovie.identifier,
+                    UTType.image.identifier,
+                    UTType.jpeg.identifier,
+                    UTType.png.identifier
+                ]
+                let matchedType = candidateTypes.first { provider.hasItemConformingToTypeIdentifier($0) }
+                    ?? provider.registeredTypeIdentifiers.first
 
-                guard let chosenType = typeID else { continue }
+                guard let chosenType = matchedType else { continue }
                 group.enter()
                 provider.loadFileRepresentation(forTypeIdentifier: chosenType) { tempURL, _ in
-                    defer { group.leave() }
-                    guard let tempURL = tempURL else { return }
-                    let ext = tempURL.pathExtension.isEmpty ? "mov" : tempURL.pathExtension
-                    let copyURL = FileManager.default.temporaryDirectory
-                        .appendingPathComponent("\(UUID().uuidString).\(ext)")
-                    do {
-                        try FileManager.default.copyItem(at: tempURL, to: copyURL)
-                        lock.lock()
-                        urls.append(copyURL)
-                        lock.unlock()
-                    } catch {
-                        print("Temp copy failed: \(error)")
+                    if let tempURL = tempURL {
+                        let fallbackExt = provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) ? "jpg" : "mov"
+                        let ext = tempURL.pathExtension.isEmpty ? fallbackExt : tempURL.pathExtension
+                        let copyURL = FileManager.default.temporaryDirectory
+                            .appendingPathComponent("\(UUID().uuidString).\(ext)")
+                        if (try? FileManager.default.copyItem(at: tempURL, to: copyURL)) != nil {
+                            lock.lock()
+                            urls.append(copyURL)
+                            lock.unlock()
+                        }
+                        group.leave()
+                    } else if provider.canLoadObject(ofClass: UIImage.self) {
+                        provider.loadObject(ofClass: UIImage.self) { obj, _ in
+                            defer { group.leave() }
+                            if let img = obj as? UIImage, let data = img.jpegData(compressionQuality: 0.92) {
+                                let copyURL = FileManager.default.temporaryDirectory
+                                    .appendingPathComponent("\(UUID().uuidString).jpg")
+                                if (try? data.write(to: copyURL)) != nil {
+                                    lock.lock()
+                                    urls.append(copyURL)
+                                    lock.unlock()
+                                }
+                            }
+                        }
+                    } else {
+                        group.leave()
                     }
                 }
             }
@@ -107,6 +123,7 @@ struct MediaPhotosPicker: UIViewControllerRepresentable {
 /// iOS Files App Picker for Video, Audio, and Image assets
 struct MediaDocumentPicker: UIViewControllerRepresentable {
     let onPicked: ([URL]) -> Void
+    @Environment(\.dismiss) private var dismiss
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
         let types: [UTType] = [.movie, .mpeg4Movie, .quickTimeMovie, .audio, .mp3, .wav, .mpeg4Audio, .image]
@@ -119,18 +136,25 @@ struct MediaDocumentPicker: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onPicked: onPicked)
+        Coordinator(onPicked: onPicked, dismiss: dismiss)
     }
 
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
         let onPicked: ([URL]) -> Void
+        let dismiss: DismissAction
 
-        init(onPicked: @escaping ([URL]) -> Void) {
+        init(onPicked: @escaping ([URL]) -> Void, dismiss: DismissAction) {
             self.onPicked = onPicked
+            self.dismiss = dismiss
         }
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            dismiss()
             onPicked(urls)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            dismiss()
         }
     }
 }
