@@ -75,6 +75,98 @@ struct GraphicStyle: Codable, Equatable {
     var isBold: Bool = true
 }
 
+// MARK: - Adobe Premiere Pro Keyframe System
+
+enum KeyframeProperty: String, CaseIterable, Codable, Identifiable {
+    case positionX
+    case positionY
+    case scale
+    case rotation
+    case opacity
+    case volume
+    case exposure
+    case blur
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .positionX: return "Position X"
+        case .positionY: return "Position Y"
+        case .scale: return "Scale"
+        case .rotation: return "Rotation"
+        case .opacity: return "Opacity"
+        case .volume: return "Volume"
+        case .exposure: return "Exposure"
+        case .blur: return "Blur"
+        }
+    }
+}
+
+enum KeyframeInterpolation: String, CaseIterable, Codable, Identifiable {
+    case linear = "Linear"
+    case easeInOut = "Easy Ease"
+    case easeIn = "Ease In"
+    case easeOut = "Ease Out"
+    case hold = "Hold"
+
+    var id: String { rawValue }
+
+    func ease(_ t: Double) -> Double {
+        let x = max(0.0, min(1.0, t))
+        switch self {
+        case .linear:
+            return x
+        case .easeInOut:
+            // Smooth cubic Hermite (Premiere Pro Easy Ease)
+            return x * x * (3.0 - 2.0 * x)
+        case .easeIn:
+            return x * x
+        case .easeOut:
+            return 1.0 - (1.0 - x) * (1.0 - x)
+        case .hold:
+            return 0.0
+        }
+    }
+}
+
+struct KeyframePoint: Identifiable, Codable, Equatable {
+    var id: UUID = UUID()
+    var localTime: Double   // Seconds relative to clip.startTime (0 ... clip.duration)
+    var value: Double
+    var interpolation: KeyframeInterpolation = .easeInOut
+}
+
+struct KeyframeTrack: Codable, Equatable {
+    var isEnabled: Bool = false
+    var keyframes: [KeyframePoint] = []
+
+    var sortedKeyframes: [KeyframePoint] {
+        keyframes.sorted { $0.localTime < $1.localTime }
+    }
+
+    func evaluate(at localTime: Double, fallback: Double) -> Double {
+        guard isEnabled, !keyframes.isEmpty else { return fallback }
+        let sorted = sortedKeyframes
+        if sorted.count == 1 { return sorted[0].value }
+        if localTime <= sorted[0].localTime { return sorted[0].value }
+        if let last = sorted.last, localTime >= last.localTime { return last.value }
+
+        for i in 0..<(sorted.count - 1) {
+            let k0 = sorted[i]
+            let k1 = sorted[i + 1]
+            if localTime >= k0.localTime && localTime <= k1.localTime {
+                let span = k1.localTime - k0.localTime
+                if span <= 0.0001 { return k1.value }
+                let rawT = (localTime - k0.localTime) / span
+                let eased = k0.interpolation.ease(rawT)
+                return k0.value + (k1.value - k0.value) * eased
+            }
+        }
+        return fallback
+    }
+}
+
 struct TimelineClip: Identifiable, Codable, Equatable {
     var id: UUID = UUID()
     var mediaAssetID: UUID?      // nil for pure text/graphic clips
@@ -97,6 +189,7 @@ struct TimelineClip: Identifiable, Codable, Equatable {
     var transitionOutDuration: Double = 0.5
     var graphic: GraphicStyle? = nil
     var linkedClipID: UUID? = nil
+    var keyframeTracks: [String: KeyframeTrack] = [:]
 
     var endTime: Double {
         startTime + duration
@@ -104,6 +197,149 @@ struct TimelineClip: Identifiable, Codable, Equatable {
 
     var sourceDurationUsed: Double {
         duration * speed
+    }
+
+    var hasAnyKeyframes: Bool {
+        keyframeTracks.values.contains { $0.isEnabled && !$0.keyframes.isEmpty }
+    }
+
+    func keyframeTrack(for property: KeyframeProperty) -> KeyframeTrack {
+        keyframeTracks[property.rawValue] ?? KeyframeTrack()
+    }
+
+    func isKeyframeEnabled(for property: KeyframeProperty) -> Bool {
+        keyframeTracks[property.rawValue]?.isEnabled ?? false
+    }
+
+    func baseValue(for property: KeyframeProperty) -> Double {
+        switch property {
+        case .positionX: return motion.positionX
+        case .positionY: return motion.positionY
+        case .scale: return motion.scale
+        case .rotation: return motion.rotation
+        case .opacity: return motion.opacity
+        case .volume: return volume
+        case .exposure: return lumetri.exposure
+        case .blur: return lumetri.blur
+        }
+    }
+
+    mutating func setBaseValue(_ value: Double, for property: KeyframeProperty) {
+        switch property {
+        case .positionX: motion.positionX = value
+        case .positionY: motion.positionY = value
+        case .scale: motion.scale = value
+        case .rotation: motion.rotation = value
+        case .opacity: motion.opacity = value
+        case .volume: volume = value
+        case .exposure: lumetri.exposure = value
+        case .blur: lumetri.blur = value
+        }
+    }
+
+    func evaluatedValue(for property: KeyframeProperty, at localTime: Double) -> Double {
+        let base = baseValue(for: property)
+        guard let track = keyframeTracks[property.rawValue] else { return base }
+        return track.evaluate(at: localTime, fallback: base)
+    }
+
+    func keyframeAt(localTime: Double, for property: KeyframeProperty, tolerance: Double = 0.06) -> KeyframePoint? {
+        guard let track = keyframeTracks[property.rawValue], track.isEnabled else { return nil }
+        return track.keyframes.first { abs($0.localTime - localTime) <= tolerance }
+    }
+
+    func allKeyframeLocalTimes() -> [Double] {
+        var times: [Double] = []
+        for track in keyframeTracks.values where track.isEnabled {
+            for kf in track.keyframes {
+                if !times.contains(where: { abs($0 - kf.localTime) < 0.03 }) {
+                    times.append(kf.localTime)
+                }
+            }
+        }
+        return times.sorted()
+    }
+
+    // Backward-compatible decoder so existing v1.0.x projects load seamlessly
+    enum CodingKeys: String, CodingKey {
+        case id, mediaAssetID, name, kind, trackID, startTime, sourceStart, duration
+        case speed, volume, isMuted, isEnabled, labelColor, motion, lumetri
+        case transitionIn, transitionInDuration, transitionOut, transitionOutDuration
+        case graphic, linkedClipID, keyframeTracks
+    }
+
+    init(
+        id: UUID = UUID(),
+        mediaAssetID: UUID?,
+        name: String,
+        kind: MediaKind,
+        trackID: UUID,
+        startTime: Double,
+        sourceStart: Double,
+        duration: Double,
+        speed: Double = 1.0,
+        volume: Double = 1.0,
+        isMuted: Bool = false,
+        isEnabled: Bool = true,
+        labelColor: ClipLabelColor = .iris,
+        motion: MotionTransform = MotionTransform(),
+        lumetri: LumetriGrade = LumetriGrade(),
+        transitionIn: VideoTransitionType = .none,
+        transitionInDuration: Double = 0.5,
+        transitionOut: VideoTransitionType = .none,
+        transitionOutDuration: Double = 0.5,
+        graphic: GraphicStyle? = nil,
+        linkedClipID: UUID? = nil,
+        keyframeTracks: [String: KeyframeTrack] = [:]
+    ) {
+        self.id = id
+        self.mediaAssetID = mediaAssetID
+        self.name = name
+        self.kind = kind
+        self.trackID = trackID
+        self.startTime = startTime
+        self.sourceStart = sourceStart
+        self.duration = duration
+        self.speed = speed
+        self.volume = volume
+        self.isMuted = isMuted
+        self.isEnabled = isEnabled
+        self.labelColor = labelColor
+        self.motion = motion
+        self.lumetri = lumetri
+        self.transitionIn = transitionIn
+        self.transitionInDuration = transitionInDuration
+        self.transitionOut = transitionOut
+        self.transitionOutDuration = transitionOutDuration
+        self.graphic = graphic
+        self.linkedClipID = linkedClipID
+        self.keyframeTracks = keyframeTracks
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        mediaAssetID = try c.decodeIfPresent(UUID.self, forKey: .mediaAssetID)
+        name = try c.decode(String.self, forKey: .name)
+        kind = try c.decode(MediaKind.self, forKey: .kind)
+        trackID = try c.decode(UUID.self, forKey: .trackID)
+        startTime = try c.decode(Double.self, forKey: .startTime)
+        sourceStart = try c.decode(Double.self, forKey: .sourceStart)
+        duration = try c.decode(Double.self, forKey: .duration)
+        speed = try c.decodeIfPresent(Double.self, forKey: .speed) ?? 1.0
+        volume = try c.decodeIfPresent(Double.self, forKey: .volume) ?? 1.0
+        isMuted = try c.decodeIfPresent(Bool.self, forKey: .isMuted) ?? false
+        isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        labelColor = try c.decodeIfPresent(ClipLabelColor.self, forKey: .labelColor) ?? .iris
+        motion = try c.decodeIfPresent(MotionTransform.self, forKey: .motion) ?? MotionTransform()
+        lumetri = try c.decodeIfPresent(LumetriGrade.self, forKey: .lumetri) ?? LumetriGrade()
+        transitionIn = try c.decodeIfPresent(VideoTransitionType.self, forKey: .transitionIn) ?? .none
+        transitionInDuration = try c.decodeIfPresent(Double.self, forKey: .transitionInDuration) ?? 0.5
+        transitionOut = try c.decodeIfPresent(VideoTransitionType.self, forKey: .transitionOut) ?? .none
+        transitionOutDuration = try c.decodeIfPresent(Double.self, forKey: .transitionOutDuration) ?? 0.5
+        graphic = try c.decodeIfPresent(GraphicStyle.self, forKey: .graphic)
+        linkedClipID = try c.decodeIfPresent(UUID.self, forKey: .linkedClipID)
+        keyframeTracks = try c.decodeIfPresent([String: KeyframeTrack].self, forKey: .keyframeTracks) ?? [:]
     }
 }
 

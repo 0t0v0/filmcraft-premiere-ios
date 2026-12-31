@@ -16,6 +16,40 @@ struct PremiereLayerSpec {
     let transitionOut: VideoTransitionType
     let transitionOutDuration: Double
     let imageURL: URL?
+    let keyframeTracks: [String: KeyframeTrack]
+
+    func evaluatedMotion(at localTime: Double) -> MotionTransform {
+        guard !keyframeTracks.isEmpty else { return motion }
+        var m = motion
+        if let t = keyframeTracks[KeyframeProperty.positionX.rawValue] {
+            m.positionX = t.evaluate(at: localTime, fallback: m.positionX)
+        }
+        if let t = keyframeTracks[KeyframeProperty.positionY.rawValue] {
+            m.positionY = t.evaluate(at: localTime, fallback: m.positionY)
+        }
+        if let t = keyframeTracks[KeyframeProperty.scale.rawValue] {
+            m.scale = t.evaluate(at: localTime, fallback: m.scale)
+        }
+        if let t = keyframeTracks[KeyframeProperty.rotation.rawValue] {
+            m.rotation = t.evaluate(at: localTime, fallback: m.rotation)
+        }
+        if let t = keyframeTracks[KeyframeProperty.opacity.rawValue] {
+            m.opacity = t.evaluate(at: localTime, fallback: m.opacity)
+        }
+        return m
+    }
+
+    func evaluatedLumetri(at localTime: Double) -> LumetriGrade {
+        guard !keyframeTracks.isEmpty else { return lumetri }
+        var g = lumetri
+        if let t = keyframeTracks[KeyframeProperty.exposure.rawValue] {
+            g.exposure = t.evaluate(at: localTime, fallback: g.exposure)
+        }
+        if let t = keyframeTracks[KeyframeProperty.blur.rawValue] {
+            g.blur = t.evaluate(at: localTime, fallback: g.blur)
+        }
+        return g
+    }
 }
 
 struct PremiereGraphicOverlaySpec {
@@ -27,6 +61,28 @@ struct PremiereGraphicOverlaySpec {
     let transitionInDuration: Double
     let transitionOut: VideoTransitionType
     let transitionOutDuration: Double
+    let keyframeTracks: [String: KeyframeTrack]
+
+    func evaluatedMotion(at localTime: Double) -> MotionTransform {
+        guard !keyframeTracks.isEmpty else { return motion }
+        var m = motion
+        if let t = keyframeTracks[KeyframeProperty.positionX.rawValue] {
+            m.positionX = t.evaluate(at: localTime, fallback: m.positionX)
+        }
+        if let t = keyframeTracks[KeyframeProperty.positionY.rawValue] {
+            m.positionY = t.evaluate(at: localTime, fallback: m.positionY)
+        }
+        if let t = keyframeTracks[KeyframeProperty.scale.rawValue] {
+            m.scale = t.evaluate(at: localTime, fallback: m.scale)
+        }
+        if let t = keyframeTracks[KeyframeProperty.rotation.rawValue] {
+            m.rotation = t.evaluate(at: localTime, fallback: m.rotation)
+        }
+        if let t = keyframeTracks[KeyframeProperty.opacity.rawValue] {
+            m.opacity = t.evaluate(at: localTime, fallback: m.opacity)
+        }
+        return m
+    }
 }
 
 final class PremiereCompositionInstruction: NSObject, AVVideoCompositionInstructionProtocol {
@@ -60,7 +116,7 @@ final class PremiereCompositionInstruction: NSObject, AVVideoCompositionInstruct
 
 /// Custom real-time CoreImage + Metal AVVideoCompositing engine for FilmCraft Pro.
 /// Handles multi-track V1/V2/V3 layering, iPhone preferredTransform orientation,
-/// Motion (Position/Scale/Rotation/Opacity), Lumetri Color grading & LUTs,
+/// Keyframe-animated Motion (Position/Scale/Rotation/Opacity), Lumetri Color grading & LUTs,
 /// Transitions (Cross Dissolve, Dip to Black/White), and Essential Graphics titles.
 final class PremiereVideoCompositor: NSObject, AVVideoCompositing {
     private let renderQueue = DispatchQueue(label: "com.filmcraft.compositor.render", qos: .userInteractive)
@@ -119,14 +175,17 @@ final class PremiereVideoCompositor: NSObject, AVVideoCompositing {
         // Composite video & image layers bottom-to-top
         for layer in instruction.layers {
             guard var layerImage = extractImage(for: layer, request: request) else { continue }
+            let localTime = max(0, currentSeconds - layer.clipStartTime)
+            let animMotion = layer.evaluatedMotion(at: localTime)
+            let animLumetri = layer.evaluatedLumetri(at: localTime)
 
-            // 1. Apply Lumetri Color & Video Effects
-            layerImage = applyLumetri(layer.lumetri, to: layerImage)
+            // 1. Apply Keyframe-Animated Lumetri Color & Video Effects
+            layerImage = applyLumetri(animLumetri, to: layerImage)
 
-            // 2. Fit source into sequence renderSize + apply Motion transform
-            layerImage = fitAndTransform(layerImage, motion: layer.motion, into: renderSize)
+            // 2. Fit source into sequence renderSize + apply Keyframe-Animated Motion transform
+            layerImage = fitAndTransform(layerImage, motion: animMotion, into: renderSize)
 
-            // 3. Apply Transition In/Out & Opacity
+            // 3. Apply Transition In/Out & Keyframe-Animated Opacity
             let (alpha, dipColor) = transitionEnvelope(
                 currentTime: currentSeconds,
                 startTime: layer.clipStartTime,
@@ -137,7 +196,7 @@ final class PremiereVideoCompositor: NSObject, AVVideoCompositing {
                 tOutDur: layer.transitionOutDuration
             )
 
-            let finalOpacity = max(0.0, min(1.0, (layer.motion.opacity / 100.0) * alpha))
+            let finalOpacity = max(0.0, min(1.0, (animMotion.opacity / 100.0) * alpha))
             if finalOpacity < 0.999 {
                 layerImage = applyAlpha(finalOpacity, to: layerImage)
             }
@@ -150,9 +209,20 @@ final class PremiereVideoCompositor: NSObject, AVVideoCompositing {
             compositeImage = layerImage.composited(over: compositeImage).cropped(to: canvasRect)
         }
 
-        // Composite Essential Graphics / Text Titles on top
+        // Composite Keyframe-Animated Essential Graphics / Text Titles on top
         for graphicSpec in instruction.graphics {
-            if let graphicCI = renderGraphicOverlay(graphicSpec, renderSize: renderSize) {
+            let localTime = max(0, currentSeconds - graphicSpec.clipStartTime)
+            let animMotion = graphicSpec.evaluatedMotion(at: localTime)
+            if var graphicCI = renderGraphicOverlay(graphicSpec, motion: animMotion, renderSize: renderSize) {
+                if abs(animMotion.rotation) > 0.01 {
+                    let rad = CGFloat(-animMotion.rotation * .pi / 180.0)
+                    let cx = renderSize.width * 0.5
+                    let cy = renderSize.height * 0.5
+                    let rot = CGAffineTransform(translationX: -cx, y: -cy)
+                        .concatenating(CGAffineTransform(rotationAngle: rad))
+                        .concatenating(CGAffineTransform(translationX: cx, y: cy))
+                    graphicCI = graphicCI.transformed(by: rot)
+                }
                 let (alpha, _) = transitionEnvelope(
                     currentTime: currentSeconds,
                     startTime: graphicSpec.clipStartTime,
@@ -162,12 +232,11 @@ final class PremiereVideoCompositor: NSObject, AVVideoCompositing {
                     tOut: graphicSpec.transitionOut,
                     tOutDur: graphicSpec.transitionOutDuration
                 )
-                let opacity = max(0.0, min(1.0, (graphicSpec.motion.opacity / 100.0) * alpha))
-                var styled = graphicCI
+                let opacity = max(0.0, min(1.0, (animMotion.opacity / 100.0) * alpha))
                 if opacity < 0.999 {
-                    styled = applyAlpha(opacity, to: styled)
+                    graphicCI = applyAlpha(opacity, to: graphicCI)
                 }
-                compositeImage = styled.composited(over: compositeImage).cropped(to: canvasRect)
+                compositeImage = graphicCI.composited(over: compositeImage).cropped(to: canvasRect)
             }
         }
 
@@ -420,14 +489,14 @@ final class PremiereVideoCompositor: NSObject, AVVideoCompositing {
         return (alpha, dip)
     }
 
-    private func renderGraphicOverlay(_ spec: PremiereGraphicOverlaySpec, renderSize: CGSize) -> CIImage? {
+    private func renderGraphicOverlay(_ spec: PremiereGraphicOverlaySpec, motion: MotionTransform, renderSize: CGSize) -> CIImage? {
         let style = spec.graphic
         let renderer = UIGraphicsImageRenderer(size: renderSize)
         let uiImage = renderer.image { _ in
             let w = renderSize.width
             let h = renderSize.height
             let scaleFactor = w / 1920.0
-            let fontSize = CGFloat(style.fontSize) * scaleFactor * CGFloat(spec.motion.scale / 100.0)
+            let fontSize = CGFloat(style.fontSize) * scaleFactor * CGFloat(motion.scale / 100.0)
             let weight: UIFont.Weight = style.isBold ? .bold : .regular
             let mainFont = UIFont.systemFont(ofSize: max(16, fontSize), weight: weight)
             let subFont = UIFont.systemFont(ofSize: max(12, fontSize * 0.55), weight: .medium)
@@ -454,8 +523,8 @@ final class PremiereVideoCompositor: NSObject, AVVideoCompositing {
             let boxW = max(mainSize.width, subSize.width) + padX * 2
             let boxH = mainSize.height + (style.subtitle.isEmpty ? 0 : subSize.height + 8 * scaleFactor) + padY * 2
 
-            let centerX = w * 0.5 + CGFloat(spec.motion.positionX) * w * 0.5
-            let centerY = h * CGFloat(style.verticalPosition) + CGFloat(spec.motion.positionY) * h * 0.5
+            let centerX = w * 0.5 + CGFloat(motion.positionX) * w * 0.5
+            let centerY = h * CGFloat(style.verticalPosition) + CGFloat(motion.positionY) * h * 0.5
             let boxRect = CGRect(x: centerX - boxW / 2, y: centerY - boxH / 2, width: boxW, height: boxH)
 
             if style.backgroundOpacity > 0.01 {

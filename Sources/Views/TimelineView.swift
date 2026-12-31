@@ -7,6 +7,7 @@ import SwiftUI
 /// - 1-tap Split, Trim Start (Q), Trim End (W), FX, Color, Duplicate, Ripple Delete
 struct TimelineView: View {
     @EnvironmentObject var store: EditorStore
+    @Binding var showLeftDock: Bool
     @Binding var showInspector: Bool
 
     @State private var showPhotosPicker = false
@@ -216,8 +217,9 @@ struct TimelineView: View {
                             store.trimSelectedClipEndToPlayhead()
                         }
 
-                        // Jump to Effect Controls (Motion / Speed / Volume)
-                        clipToolbarBtn(icon: "slider.horizontal.3", label: "FX") {
+                        // Jump to Effect Controls & Keyframes (◆ KF)
+                        clipToolbarBtn(icon: "diamond.fill", label: "KF/FX") {
+                            showLeftDock = true
                             store.topLeftTab = .effectControls
                             store.focusedPanel = .source
                         }
@@ -590,6 +592,11 @@ struct TimelineClipBlockView: View {
                             .background(PremiereTheme.renderYellow)
                             .cornerRadius(1)
                     }
+                    if clip.hasAnyKeyframes {
+                        Image(systemName: "diamond.fill")
+                            .font(.system(size: 7))
+                            .foregroundColor(PremiereTheme.premiereBlueLight)
+                    }
                     Text(clip.name)
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundColor(isSelected ? .black : .white)
@@ -634,6 +641,18 @@ struct TimelineClipBlockView: View {
                         }
                         .foregroundColor(.white.opacity(0.92))
                         .padding(.horizontal, 5)
+                    }
+
+                    // Keyframe Diamonds plotted right on the Timeline Clip!
+                    if clip.hasAnyKeyframes {
+                        ForEach(Array(clip.allKeyframeLocalTimes().enumerated()), id: \.offset) { _, localT in
+                            let kx = CGFloat(localT * pixelsPerSecond)
+                            Image(systemName: "diamond.fill")
+                                .font(.system(size: 7.5))
+                                .foregroundColor(PremiereTheme.renderYellow)
+                                .shadow(color: .black.opacity(0.8), radius: 1)
+                                .offset(x: min(width - 9, max(2, kx - 4)), y: 5)
+                        }
                     }
 
                     if clip.transitionIn != .none {

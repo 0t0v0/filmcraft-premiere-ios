@@ -208,8 +208,13 @@ final class CompositionBuilder {
                             let params = audioParamsByTrackID[compAudioTrack.trackID]
                                 ?? AVMutableAudioMixInputParameters(track: compAudioTrack)
                             let trackLinear = dbToLinear(a1Track?.volumeDB ?? 0.0)
-                            let gain = Float(max(0, min(2.0, clip.volume * trackLinear)))
-                            params.setVolume(gain, at: insertAt)
+                            applyAudioKeyframes(
+                                clip: clip,
+                                trackLinear: trackLinear,
+                                effectiveDuration: effectiveTimelineDur,
+                                timescale: timescale,
+                                params: params
+                            )
                             audioParamsByTrackID[compAudioTrack.trackID] = params
                         } catch {
                             print("Embedded audio insert error: \(error)")
@@ -265,8 +270,13 @@ final class CompositionBuilder {
                     let params = audioParamsByTrackID[compAudioTrack.trackID]
                         ?? AVMutableAudioMixInputParameters(track: compAudioTrack)
                     let trackLinear = dbToLinear(track.volumeDB)
-                    let gain = Float(max(0, min(2.0, clip.volume * trackLinear)))
-                    params.setVolume(gain, at: insertAt)
+                    applyAudioKeyframes(
+                        clip: clip,
+                        trackLinear: trackLinear,
+                        effectiveDuration: effectiveDur,
+                        timescale: timescale,
+                        params: params
+                    )
                     audioParamsByTrackID[compAudioTrack.trackID] = params
                 } catch {
                     print("Audio track insert error: \(error)")
@@ -358,7 +368,8 @@ final class CompositionBuilder {
                                 transitionIn: clip.transitionIn,
                                 transitionInDuration: clip.transitionInDuration,
                                 transitionOut: clip.transitionOut,
-                                transitionOutDuration: clip.transitionOutDuration
+                                transitionOutDuration: clip.transitionOutDuration,
+                                keyframeTracks: clip.keyframeTracks
                             )
                         )
                     } else if let trackID = clipTrackIDs[clip.id] {
@@ -374,7 +385,8 @@ final class CompositionBuilder {
                                 transitionInDuration: clip.transitionInDuration,
                                 transitionOut: clip.transitionOut,
                                 transitionOutDuration: clip.transitionOutDuration,
-                                imageURL: clipImageURLs[clip.id]
+                                imageURL: clipImageURLs[clip.id],
+                                keyframeTracks: clip.keyframeTracks
                             )
                         )
                     }
@@ -417,6 +429,47 @@ final class CompositionBuilder {
             audioMix: audioMix,
             totalDuration: finalDuration
         )
+    }
+
+    private static func applyAudioKeyframes(
+        clip: TimelineClip,
+        trackLinear: Double,
+        effectiveDuration: Double,
+        timescale: CMTimeScale,
+        params: AVMutableAudioMixInputParameters
+    ) {
+        let insertAt = CMTime(seconds: max(0, clip.startTime), preferredTimescale: timescale)
+        let volTrack = clip.keyframeTrack(for: .volume)
+        if !volTrack.isEnabled || volTrack.keyframes.isEmpty {
+            let gain = Float(max(0, min(2.0, clip.volume * trackLinear)))
+            params.setVolume(gain, at: insertAt)
+            return
+        }
+
+        let sorted = volTrack.sortedKeyframes
+        let firstGain = Float(max(0, min(2.0, sorted[0].value * trackLinear)))
+        params.setVolume(firstGain, at: insertAt)
+
+        for i in 0..<(sorted.count - 1) {
+            let k0 = sorted[i]
+            let k1 = sorted[i + 1]
+            let t0 = max(0, min(effectiveDuration, k0.localTime))
+            let t1 = max(t0, min(effectiveDuration, k1.localTime))
+            guard t1 > t0 + 0.01 else { continue }
+            let startGain = Float(max(0, min(2.0, k0.value * trackLinear)))
+            let endGain = Float(max(0, min(2.0, k1.value * trackLinear)))
+            let rampRange = CMTimeRange(
+                start: CMTime(seconds: clip.startTime + t0, preferredTimescale: timescale),
+                duration: CMTime(seconds: t1 - t0, preferredTimescale: timescale)
+            )
+            params.setVolumeRamp(fromStartVolume: startGain, toEndVolume: endGain, timeRange: rampRange)
+        }
+
+        if let last = sorted.last {
+            let lastTime = max(0, min(effectiveDuration, last.localTime))
+            let lastGain = Float(max(0, min(2.0, last.value * trackLinear)))
+            params.setVolume(lastGain, at: CMTime(seconds: clip.startTime + lastTime, preferredTimescale: timescale))
+        }
     }
 
     private static func dbToLinear(_ db: Double) -> Double {

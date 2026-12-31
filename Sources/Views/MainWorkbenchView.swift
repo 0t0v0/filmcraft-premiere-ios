@@ -114,7 +114,7 @@ struct MainWorkbenchView: View {
 
                     ToolsStripView()
 
-                    TimelineView(showInspector: $showInspector)
+                    TimelineView(showLeftDock: $showLeftDock, showInspector: $showInspector)
                         .frame(maxWidth: .infinity)
 
                     AudioMeterView(

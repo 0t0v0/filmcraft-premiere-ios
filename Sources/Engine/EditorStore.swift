@@ -453,6 +453,29 @@ final class EditorStore: ObservableObject {
         rightClip.duration = rightDur
         rightClip.transitionIn = .none
 
+        // Split & remap keyframes cleanly across the cut boundary
+        if !clip.keyframeTracks.isEmpty {
+            var leftTracks: [String: KeyframeTrack] = [:]
+            var rightTracks: [String: KeyframeTrack] = [:]
+            for (key, track) in clip.keyframeTracks where track.isEnabled && !track.keyframes.isEmpty {
+                let prop = KeyframeProperty(rawValue: key)
+                let base = prop.map { clip.baseValue(for: $0) } ?? track.keyframes[0].value
+                let cutVal = track.evaluate(at: leftDur, fallback: base)
+
+                var lKeys = track.sortedKeyframes.filter { $0.localTime <= leftDur }
+                lKeys.append(KeyframePoint(localTime: leftDur, value: cutVal, interpolation: .easeInOut))
+                leftTracks[key] = KeyframeTrack(isEnabled: true, keyframes: lKeys)
+
+                var rKeys = [KeyframePoint(localTime: 0.0, value: cutVal, interpolation: .easeInOut)]
+                for k in track.sortedKeyframes where k.localTime > leftDur {
+                    rKeys.append(KeyframePoint(localTime: k.localTime - leftDur, value: k.value, interpolation: k.interpolation))
+                }
+                rightTracks[key] = KeyframeTrack(isEnabled: true, keyframes: rKeys)
+            }
+            leftClip.keyframeTracks = leftTracks
+            rightClip.keyframeTracks = rightTracks
+        }
+
         project.sequence.clips[index] = leftClip
         project.sequence.clips.insert(rightClip, at: index + 1)
         selectedClipID = rightClip.id
@@ -652,6 +675,215 @@ final class EditorStore: ObservableObject {
             guard !Task.isCancelled, let self = self else { return }
             self.rebuildProgramComposition(seekTo: self.currentTime)
         }
+    }
+
+    // MARK: - Adobe Premiere Pro Keyframe Operations
+
+    /// Local playhead time inside the currently selected clip (clamped to 0 ... clip.duration)
+    func localTimeInSelectedClip() -> Double {
+        guard let clip = selectedClip else { return 0.0 }
+        return max(0.0, min(clip.duration, currentTime - clip.startTime))
+    }
+
+    /// Toggle the Premiere Pro Stopwatch (⏱) for a property.
+    /// Turning ON enables animation and places a keyframe at the current playhead.
+    /// Turning OFF disables animation and keeps the evaluated value at the playhead as the static value.
+    func toggleKeyframeStopwatch(for property: KeyframeProperty) {
+        guard let id = selectedClipID,
+              let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
+        recordHistory("Toggle \(property.displayName) Keyframes")
+        let clip = project.sequence.clips[idx]
+        let localT = max(0.0, min(clip.duration, currentTime - clip.startTime))
+        var track = clip.keyframeTrack(for: property)
+
+        if track.isEnabled {
+            let staticVal = clip.evaluatedValue(for: property, at: localT)
+            track.isEnabled = false
+            track.keyframes.removeAll()
+            project.sequence.clips[idx].keyframeTracks[property.rawValue] = track
+            project.sequence.clips[idx].setBaseValue(staticVal, for: property)
+            saveAndRebuild(seekTo: currentTime)
+            showToast("Cleared \(property.displayName) keyframes")
+        } else {
+            let currentVal = clip.baseValue(for: property)
+            track.isEnabled = true
+            track.keyframes = [KeyframePoint(localTime: localT, value: currentVal, interpolation: .easeInOut)]
+            project.sequence.clips[idx].keyframeTracks[property.rawValue] = track
+            saveAndRebuild(seekTo: currentTime)
+            showToast("Stopwatch ON: \(property.displayName) ◆")
+        }
+    }
+
+    /// Add or remove a Keyframe Diamond (◆) at the current playhead for a property
+    func toggleKeyframeAtPlayhead(for property: KeyframeProperty, interpolation: KeyframeInterpolation = .easeInOut) {
+        guard let id = selectedClipID,
+              let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
+        let clip = project.sequence.clips[idx]
+        let localT = max(0.0, min(clip.duration, currentTime - clip.startTime))
+        var track = clip.keyframeTrack(for: property)
+
+        if !track.isEnabled {
+            toggleKeyframeStopwatch(for: property)
+            return
+        }
+
+        recordHistory("Keyframe \(property.displayName)")
+        if let existingIdx = track.keyframes.firstIndex(where: { abs($0.localTime - localT) <= 0.06 }) {
+            track.keyframes.remove(at: existingIdx)
+            if track.keyframes.isEmpty {
+                track.isEnabled = false
+            }
+            project.sequence.clips[idx].keyframeTracks[property.rawValue] = track
+            saveAndRebuild(seekTo: currentTime)
+            showToast("Removed \(property.displayName) keyframe")
+        } else {
+            let evalVal = clip.evaluatedValue(for: property, at: localT)
+            track.keyframes.append(KeyframePoint(localTime: localT, value: evalVal, interpolation: interpolation))
+            track.keyframes.sort { $0.localTime < $1.localTime }
+            project.sequence.clips[idx].keyframeTracks[property.rawValue] = track
+            saveAndRebuild(seekTo: currentTime)
+            showToast("Added \(property.displayName) keyframe ◆")
+        }
+    }
+
+    /// Update a property value from a slider.
+    /// If the property's Stopwatch is ON, auto-updates or auto-adds a keyframe at the current playhead (Premiere auto-keyframe!).
+    func setAnimatedPropertyValue(
+        _ value: Double,
+        for property: KeyframeProperty,
+        interpolation: KeyframeInterpolation = .easeInOut,
+        commit: Bool
+    ) {
+        guard let id = selectedClipID,
+              let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
+        let clip = project.sequence.clips[idx]
+        let localT = max(0.0, min(clip.duration, currentTime - clip.startTime))
+        var track = clip.keyframeTrack(for: property)
+
+        if track.isEnabled {
+            if let existingIdx = track.keyframes.firstIndex(where: { abs($0.localTime - localT) <= 0.06 }) {
+                track.keyframes[existingIdx].value = value
+            } else {
+                track.keyframes.append(KeyframePoint(localTime: localT, value: value, interpolation: interpolation))
+                track.keyframes.sort { $0.localTime < $1.localTime }
+            }
+            project.sequence.clips[idx].keyframeTracks[property.rawValue] = track
+        } else {
+            project.sequence.clips[idx].setBaseValue(value, for: property)
+        }
+
+        if commit {
+            saveAndRebuild(seekTo: currentTime)
+        } else {
+            scheduleLiveRebuild()
+        }
+    }
+
+    func setKeyframeInterpolation(_ interpolation: KeyframeInterpolation, for property: KeyframeProperty) {
+        guard let id = selectedClipID,
+              let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
+        var track = project.sequence.clips[idx].keyframeTrack(for: property)
+        guard track.isEnabled, !track.keyframes.isEmpty else { return }
+        let localT = localTimeInSelectedClip()
+        if let existingIdx = track.keyframes.firstIndex(where: { abs($0.localTime - localT) <= 0.06 }) {
+            track.keyframes[existingIdx].interpolation = interpolation
+        } else {
+            for i in track.keyframes.indices {
+                track.keyframes[i].interpolation = interpolation
+            }
+        }
+        project.sequence.clips[idx].keyframeTracks[property.rawValue] = track
+        saveAndRebuild(seekTo: currentTime)
+        showToast("Easing: \(interpolation.rawValue)")
+    }
+
+    func jumpToPreviousKeyframe(for property: KeyframeProperty) {
+        guard let clip = selectedClip else { return }
+        let localT = currentTime - clip.startTime
+        let track = clip.keyframeTrack(for: property)
+        if let prev = track.sortedKeyframes.last(where: { $0.localTime < localT - 0.04 }) {
+            seekProgram(to: clip.startTime + prev.localTime)
+        }
+    }
+
+    func jumpToNextKeyframe(for property: KeyframeProperty) {
+        guard let clip = selectedClip else { return }
+        let localT = currentTime - clip.startTime
+        let track = clip.keyframeTrack(for: property)
+        if let next = track.sortedKeyframes.first(where: { $0.localTime > localT + 0.04 }) {
+            seekProgram(to: clip.startTime + next.localTime)
+        }
+    }
+
+    enum KeyframePresetKind: String, CaseIterable, Identifiable {
+        case zoomIn = "Zoom In"
+        case zoomOut = "Zoom Out"
+        case fadeInOut = "Fade In/Out"
+        case slideInLeft = "Slide Left"
+        case spin360 = "Spin 360°"
+        case clearAll = "Clear Keyframes"
+
+        var id: String { rawValue }
+    }
+
+    func applyKeyframePreset(_ preset: KeyframePresetKind) {
+        guard let id = selectedClipID,
+              let idx = project.sequence.clips.firstIndex(where: { $0.id == id }) else { return }
+        let clip = project.sequence.clips[idx]
+        let dur = max(0.4, clip.duration)
+        recordHistory("Preset: \(preset.rawValue)")
+
+        switch preset {
+        case .zoomIn:
+            project.sequence.clips[idx].keyframeTracks[KeyframeProperty.scale.rawValue] = KeyframeTrack(
+                isEnabled: true,
+                keyframes: [
+                    KeyframePoint(localTime: 0.0, value: 100.0, interpolation: .easeInOut),
+                    KeyframePoint(localTime: dur, value: 130.0, interpolation: .easeInOut)
+                ]
+            )
+        case .zoomOut:
+            project.sequence.clips[idx].keyframeTracks[KeyframeProperty.scale.rawValue] = KeyframeTrack(
+                isEnabled: true,
+                keyframes: [
+                    KeyframePoint(localTime: 0.0, value: 130.0, interpolation: .easeInOut),
+                    KeyframePoint(localTime: dur, value: 100.0, interpolation: .easeInOut)
+                ]
+            )
+        case .fadeInOut:
+            let fade = min(0.75, dur * 0.3)
+            project.sequence.clips[idx].keyframeTracks[KeyframeProperty.opacity.rawValue] = KeyframeTrack(
+                isEnabled: true,
+                keyframes: [
+                    KeyframePoint(localTime: 0.0, value: 0.0, interpolation: .easeOut),
+                    KeyframePoint(localTime: fade, value: 100.0, interpolation: .linear),
+                    KeyframePoint(localTime: max(fade + 0.05, dur - fade), value: 100.0, interpolation: .easeIn),
+                    KeyframePoint(localTime: dur, value: 0.0, interpolation: .easeIn)
+                ]
+            )
+        case .slideInLeft:
+            let slideDur = min(0.8, dur * 0.4)
+            project.sequence.clips[idx].keyframeTracks[KeyframeProperty.positionX.rawValue] = KeyframeTrack(
+                isEnabled: true,
+                keyframes: [
+                    KeyframePoint(localTime: 0.0, value: -1.0, interpolation: .easeOut),
+                    KeyframePoint(localTime: slideDur, value: 0.0, interpolation: .easeOut)
+                ]
+            )
+        case .spin360:
+            project.sequence.clips[idx].keyframeTracks[KeyframeProperty.rotation.rawValue] = KeyframeTrack(
+                isEnabled: true,
+                keyframes: [
+                    KeyframePoint(localTime: 0.0, value: 0.0, interpolation: .easeInOut),
+                    KeyframePoint(localTime: min(1.5, dur), value: 360.0, interpolation: .easeInOut)
+                ]
+            )
+        case .clearAll:
+            project.sequence.clips[idx].keyframeTracks.removeAll()
+        }
+
+        saveAndRebuild(seekTo: clip.startTime)
+        showToast("Applied \(preset.rawValue)")
     }
 
     func updateTrack(_ trackID: UUID, _ transform: (inout TimelineTrack) -> Void) {
